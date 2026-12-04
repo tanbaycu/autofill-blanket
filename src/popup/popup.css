@@ -1,0 +1,255 @@
+@import "../shared/uiTokens.css";
+
+body {
+  width: 360px;
+  min-width: 320px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.popup-shell {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+/* Khối nhận diện đen Jet Ink #141414 đặc trưng của Credor Bank */
+.popup-brand-bar {
+  height: 52px;
+  padding: 0 16px;
+  background: #141414;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid #141414;
+}
+
+.dark .popup-brand-bar {
+  background: #0a0a0a;
+  border-bottom-color: var(--border-strong);
+}
+
+.brand-wordmark {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+/* Công tắc nằm trên thanh đen #141414 cần tương phản đảo ngược để dễ nhìn */
+.brand-switch {
+  background: #404040;
+}
+
+.brand-switch:hover:not(:disabled) {
+  background: #555555;
+}
+
+.brand-switch[aria-checked="true"] {
+  background: #ffffff;
+}
+
+.brand-switch[aria-checked="true"]:hover:not(:disabled) {
+  background: #e5e5e5;
+}
+
+.brand-switch .ui-switch-thumb {
+  background: #ffffff;
+}
+
+.brand-switch[aria-checked="true"] .ui-switch-thumb {
+  background: #141414;
+}
+
+.popup-band {
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.site-band {
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.site-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.site-host-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.site-host {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.site-sub {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.profiles-band {
+  padding: 12px 0 8px 0;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 16px 8px 16px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+/* Vòng tròn số đếm đặc trưng Credor (Invoices 3) */
+.count-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 212px;
+  overflow-y: auto;
+}
+
+/* Hàng full-bleed trượt màu #f3f3f3 kiểu Transactions trong Credor */
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease;
+}
+
+.profile-row:hover {
+  background: var(--item-hover);
+}
+
+.profile-row[aria-checked="true"] {
+  background: var(--item-hover);
+}
+
+.profile-row-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profile-row-name-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.profile-row-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-domain-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--card-sky);
+  color: var(--card-pastel-ink);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.profile-row-check {
+  width: 16px;
+  height: 16px;
+  color: var(--foreground);
+  flex-shrink: 0;
+  opacity: 0;
+}
+
+.profile-row[aria-checked="true"] .profile-row-check {
+  opacity: 1;
+}
+
+.popup-footer {
+  padding: 14px 16px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.actions .ui-btn {
+  min-height: 40px;
+}
+
+.footer-studio-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  justify-content: space-between;
+  color: var(--foreground-soft);
+  font-size: 13px;
+}

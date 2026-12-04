@@ -1,0 +1,1622 @@
+@import "../shared/uiTokens.css";
+
+/* ==========================================================================
+   Auto-Fill Blanket Studio — Paper Unified (Credor Bank Design Ref, S12)
+   - Nền trắng đồng nhất #ffffff (#121212 dark), chia vùng bằng vạch mảnh 1px #e5e5e5
+   - Khối thương hiệu góc trên trái đen Jet Ink #141414 cao 64px liền mạch với Header 64px
+   - Chia 2 cột dưới Header: Center (Hero 3 thẻ Pastel + Mẫu + Form) | Right Rail 328px
+   ========================================================================== */
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+/* ==================== SIDEBAR DESKTOP (>= 1024px) ==================== */
+.app-sidebar {
+  display: none;
+  flex-direction: column;
+  width: 228px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border-strong);
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+@media (min-width: 1024px) {
+  .app-sidebar {
+    display: flex;
+  }
+}
+
+/* Khối thương hiệu đen đặc trưng Credor Bank */
+.sidebar-brand-block {
+  height: 64px;
+  padding: 0 24px;
+  background: #141414;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.dark .sidebar-brand-block {
+  background: #0a0a0a;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.sidebar-brand-wordmark {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.sidebar-nav {
+  padding: 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Mục điều hướng phẳng toàn chiều rộng, thanh dọc 2.5px áp mép phải khi đang chọn giống Credor Overview */
+.side-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 44px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.side-link svg {
+  flex-shrink: 0;
+}
+
+.side-link:hover {
+  background: var(--item-hover);
+  color: var(--foreground);
+}
+
+.side-link[aria-current="page"] {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.side-link[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  right: 0;
+  width: 2.5px;
+  background: var(--primary);
+  border-radius: 2px 0 0 2px;
+}
+
+.side-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Vòng đếm đen chữ trắng đặc trưng Credor (Invoices 3) */
+.side-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+  padding: 16px 0 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.side-util-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: 42px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 400;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.side-util-link svg {
+  flex-shrink: 0;
+}
+
+.side-util-link:hover {
+  background: var(--item-hover);
+  color: var(--foreground);
+}
+
+/* ==================== CỘT CHÍNH & HEADER 64PX ==================== */
+.app-main-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+
+.app-topbar {
+  height: 64px;
+  padding: 0 0 0 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+@media (min-width: 640px) {
+  .app-topbar {
+    padding-left: 28px;
+  }
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mobile-brand-chip {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: #141414;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+}
+
+.dark .mobile-brand-chip {
+  background: #f3f3f3;
+  color: #141414;
+}
+
+@media (min-width: 480px) and (max-width: 1023px) {
+  .mobile-brand-chip {
+    display: inline-flex;
+  }
+}
+
+/* Một <h1> duy nhất đặt trong thanh Header theo bố cục Credor (Overview) */
+.topbar-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 480px) {
+  .topbar-title {
+    font-size: 18px;
+  }
+}
+
+@media (min-width: 640px) {
+  .topbar-title {
+    font-size: 20px;
+  }
+}
+
+/* Dãy ô công cụ chia vạch dọc 1px góc trên phải (Credor Header Strip) */
+.topbar-cells {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  flex-shrink: 0;
+}
+
+.header-cell {
+  width: 48px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-left: 1px solid var(--border-strong);
+}
+
+.header-cell-reset {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .header-cell {
+    width: 64px;
+  }
+
+  .header-cell-reset {
+    display: flex;
+  }
+}
+
+.header-action-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.header-action-btn:hover {
+  background: var(--item-hover);
+}
+
+.header-status-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-full);
+  background: #dc2626;
+}
+
+/* ==================== VÙNG NỘI DUNG CHÍNH ==================== */
+.main-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 72px;
+}
+
+@media (min-width: 1024px) {
+  .main-stage {
+    padding-bottom: 0;
+  }
+}
+
+.view-panel[hidden] {
+  display: none;
+}
+
+/* Lưới 2 cột Credor Bank: Center | Right Rail 328px (>= 1200px), xếp dọc mượt trên màn nhỏ hơn */
+.credor-split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 1200px) {
+  .credor-split {
+    grid-template-columns: minmax(0, 1fr) 328px;
+  }
+}
+
+.credor-center {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.single-pane {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.center-band {
+  padding: 20px 16px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+@media (min-width: 640px) {
+  .center-band {
+    padding: 24px 28px;
+  }
+}
+
+.center-band:last-child {
+  border-bottom: none;
+}
+
+/* ==================== DẢI 1: HERO METRIC + 3 NÚT TRÒN + 3 THẺ PASTEL ==================== */
+.hero-metric-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.hero-metric-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.hero-metric-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hero-metric-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
+@media (min-width: 640px) {
+  .hero-metric-value {
+    font-size: 32px;
+  }
+}
+
+/* 3 nút thao tác tròn #f3f3f3 (+, ⇄, ↗) giống hệt Credor Bank */
+.hero-circle-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.circle-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--secondary);
+  color: var(--foreground);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease;
+}
+
+.circle-action-btn:hover {
+  background: var(--secondary-hover);
+}
+
+/* Lưới 3 thẻ hồ sơ Pastel phẳng: #f1c4ef / #f2e0b5 / #d0e4f3 (không bóng, không gradient) */
+.pastel-cards-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .pastel-cards-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.pastel-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 136px;
+  min-width: 0;
+  width: 100%;
+  padding: 15px 18px;
+  border-radius: var(--radius-card);
+  border: 1.5px solid transparent;
+  text-align: left;
+  font-family: inherit;
+  color: var(--card-pastel-ink);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 130ms ease, border-color 130ms ease;
+}
+
+.pastel-card[data-tone="0"] {
+  background: var(--card-pink);
+}
+.pastel-card[data-tone="0"]:hover {
+  background: var(--card-pink-hover);
+}
+
+.pastel-card[data-tone="1"] {
+  background: var(--card-sand);
+}
+.pastel-card[data-tone="1"]:hover {
+  background: var(--card-sand-hover);
+}
+
+.pastel-card[data-tone="2"] {
+  background: var(--card-sky);
+}
+.pastel-card[data-tone="2"]:hover {
+  background: var(--card-sky-hover);
+}
+
+.pastel-card[data-tone="3"] {
+  background: var(--card-mint);
+}
+.pastel-card[data-tone="3"]:hover {
+  background: var(--card-mint-hover);
+}
+
+.pastel-card[aria-checked="true"],
+.pastel-card[aria-selected="true"] {
+  border-color: var(--card-pastel-ink);
+}
+
+.pastel-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pastel-card-role {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--card-pastel-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pastel-card-tag {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--card-pastel-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.pastel-card-mid {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin: 12px 0 14px 0;
+  min-width: 0;
+}
+
+.pastel-card-prefix {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 500;
+  color: var(--card-pastel-muted);
+  flex-shrink: 0;
+}
+
+.pastel-card-handle {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--card-pastel-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pastel-card-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pastel-card-fullname {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--card-pastel-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pastel-card-meta {
+  font-size: 12px;
+  color: var(--card-pastel-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== DẢI 2: MẪU BIỂU MẪU (#F3F3F3 TILES KIỂU MY STOCKS) ==================== */
+.band-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.band-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--foreground);
+}
+
+.band-sub {
+  margin: 4px 0 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.btn-compact {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: var(--radius-md);
+}
+
+.band-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.template-tiles-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 600px) {
+  .template-tiles-grid {
+    grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+  }
+}
+
+.template-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  padding: 15px 18px;
+  border-radius: var(--radius-card);
+  border: 1.5px solid transparent;
+  background: var(--secondary);
+  color: var(--foreground);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.template-tile:hover {
+  background: var(--secondary-hover);
+}
+
+/* Tab mẫu đang chọn chênh >= 20 bậc sáng so với nền --surface trên cả Sáng (#eaeaea/#ffffff) lẫn Tối (#2f2f2f/#141414) */
+.template-tile[aria-selected="true"] {
+  background: #eaeaea;
+  border-color: var(--primary);
+}
+
+.dark .template-tile[aria-selected="true"] {
+  background: #2f2f2f;
+  border-color: var(--primary);
+}
+
+.template-tile-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--foreground);
+  flex-shrink: 0;
+}
+
+.template-tile[aria-selected="true"] .template-tile-icon {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.template-tile-name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--foreground);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.template-tile-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  max-width: 108px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-pill-safe {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.tile-pill-neutral {
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.dark .tile-pill-neutral {
+  background: #141414;
+  color: var(--muted);
+}
+
+/* ==================== DẢI 3: BIỂU MẪU THỬ NGHIỆM TRỰC TIẾP ==================== */
+.form-band {
+  padding-bottom: 36px;
+}
+
+.demo-form-card {
+  width: 100%;
+  max-width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.demo-form-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.demo-site-meta {
+  font-size: 12px;
+  color: var(--muted);
+  font-family: var(--mono-font);
+}
+
+.card-heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--foreground);
+}
+
+.card-sub {
+  margin: 4px 0 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.demo-fields-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.demo-inline-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.captcha-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--foreground);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 130ms ease;
+}
+
+@media (min-width: 768px) {
+  .captcha-chip {
+    height: 40px;
+  }
+}
+
+.captcha-chip:hover {
+  background: var(--item-hover);
+}
+
+.captcha-code-text {
+  font-family: var(--mono-font);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.captcha-refresh-text {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.demo-submit-btn {
+  width: fit-content;
+  min-width: 168px;
+  align-self: flex-end;
+}
+
+.demo-feedback {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.demo-feedback[data-tone="ok"] {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.demo-feedback[data-tone="warn"] {
+  background: var(--error-bg);
+  color: var(--error-strong);
+  border: 1px solid var(--error-border);
+}
+
+/* Mô phỏng Floating Label chuẩn MUI/Bootstrap (nhãn đặt SAU ô input, không dùng for) */
+.floating-field {
+  position: relative;
+  min-width: 0;
+}
+
+.floating-input {
+  height: 52px;
+  padding-top: 18px;
+  padding-bottom: 4px;
+}
+
+@media (min-width: 768px) {
+  .floating-input {
+    height: 50px;
+  }
+}
+
+.floating-label {
+  position: absolute;
+  left: 14px;
+  top: 15px;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--muted);
+  pointer-events: none;
+  transition: top 130ms ease, font-size 130ms ease, color 130ms ease;
+}
+
+.floating-input:focus + .floating-label,
+.floating-input:not(:placeholder-shown) + .floating-label {
+  top: 6px;
+  font-size: 12px;
+  line-height: 14px;
+  color: var(--foreground-soft);
+}
+
+/* ==================== CỘT PHẢI 328PX (TRANSACTIONS + SAVINGS CREDOR) ==================== */
+.credor-rail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: 1px solid var(--border-strong);
+  background: var(--surface);
+}
+
+@media (min-width: 900px) and (max-width: 1199px) {
+  .credor-rail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rail-savings {
+    border-top: none !important;
+    border-left: 1px solid var(--border-strong);
+  }
+}
+
+@media (min-width: 1200px) {
+  .credor-rail {
+    border-top: none;
+    border-left: 1px solid var(--border-strong);
+  }
+}
+
+.rail-transactions {
+  padding: 20px 0 10px 0;
+}
+
+.rail-head {
+  padding: 0 24px 10px 24px;
+}
+
+.rail-sub {
+  margin: 4px 0 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.tx-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Hàng Transactions full-bleed đổi nền #f3f3f3 khi rê + bấm mở chẩn đoán tín hiệu trực tiếp */
+.tx-item {
+  list-style: none;
+}
+
+.tx-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 24px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease;
+}
+
+.tx-row:hover,
+.tx-row[aria-expanded="true"] {
+  background: var(--item-hover);
+}
+
+.tx-diag {
+  padding: 8px 24px 12px 72px;
+  background: var(--secondary);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.tx-diag[hidden] {
+  display: none;
+}
+
+.tx-diag strong {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.tx-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tx-icon[data-kind="fill-0"] {
+  background: var(--card-sky);
+  color: var(--card-pastel-ink);
+}
+
+.tx-icon[data-kind="fill-1"] {
+  background: var(--card-sand);
+  color: var(--card-pastel-ink);
+}
+
+.tx-icon[data-kind="fill-2"] {
+  background: var(--card-pink);
+  color: var(--card-pastel-ink);
+}
+
+.tx-icon[data-kind="fill-3"] {
+  background: var(--card-mint);
+  color: var(--card-pastel-ink);
+}
+
+.tx-icon[data-kind="skip"] {
+  background: #141414;
+  color: #ffffff;
+}
+
+.dark .tx-icon[data-kind="skip"] {
+  background: #2c2c2c;
+  color: #f3f3f3;
+}
+
+.tx-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tx-title-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.inspector-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tx-arrow {
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.tx-arrow[data-filled="true"] {
+  color: var(--success);
+}
+
+.inspector-val {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tx-status {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--foreground);
+}
+
+.tx-status[data-state="filled"] {
+  color: var(--success);
+}
+
+.tx-status[data-state="skip"] {
+  color: var(--muted);
+}
+
+.tx-status[data-state="warn"] {
+  color: var(--warning);
+}
+
+/* Phần Cơ chế bảo vệ kiểu Savings nằm ngay dưới Nhận diện trực tiếp (không tách xa bằng margin-top: auto) */
+.rail-savings {
+  padding: 20px 24px 24px 24px;
+  border-top: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.protection-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.protection-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.protection-tile {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--card-pastel-ink);
+}
+
+.protection-tile-sky {
+  background: var(--card-sky);
+}
+
+.protection-tile-pink {
+  background: var(--card-pink);
+}
+
+.protection-tile-mint {
+  background: var(--card-mint);
+}
+
+.protection-tile-sand {
+  background: var(--card-sand);
+}
+
+.protection-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.protection-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.protection-sub {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.protection-stat {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.rail-cta-btn {
+  width: 100%;
+  height: 44px;
+  margin-top: 4px;
+}
+
+/* ==================== MÀN 2: HỒ SƠ CÁ NHÂN ==================== */
+.profile-cards-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .profile-cards-strip {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  }
+}
+
+.editor-workspace {
+  max-width: 900px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding-bottom: 44px;
+}
+
+.editor-header {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+@media (min-width: 768px) {
+  .editor-header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.editor-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.editor-identity-text {
+  min-width: 0;
+}
+
+.editor-profile-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--foreground);
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.section-sub-heading {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.form-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .form-two-col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .field-span-2 {
+    grid-column: 1 / -1;
+  }
+}
+
+.custom-fields-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.custom-field-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--secondary);
+}
+
+@media (min-width: 768px) {
+  .custom-field-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 0;
+    background: transparent;
+  }
+}
+
+.editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-strong);
+}
+
+.status-text {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ==================== MÀN 3 & 4: DỮ LIỆU MẪU & NGOẠI LỆ ==================== */
+.settings-band {
+  padding-top: 24px;
+  padding-bottom: 28px;
+}
+
+.settings-column {
+  max-width: 780px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+@media (min-width: 768px) {
+  .settings-row {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+}
+
+.settings-row:last-child,
+.settings-toggle-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.settings-row-label {
+  padding-top: 8px;
+}
+
+.settings-row-control {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.select-w-sm {
+  max-width: 280px;
+}
+
+.settings-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-toggle-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.toggle-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.toggle-desc {
+  margin: 4px 0 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.appearance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* Lưới xem trước danh tính mẫu dạng ô #f3f3f3 kiểu Credor */
+.sample-preview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (min-width: 640px) {
+  .sample-preview-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sample-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--secondary);
+  min-width: 0;
+}
+
+.sample-k {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sample-v {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.sample-v-mono {
+  font-family: var(--mono-font);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.domain-add-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (min-width: 520px) {
+  .domain-add-bar {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.domain-input-field {
+  flex: 1;
+}
+
+.domain-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+}
+
+.domain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.domain-name {
+  font-size: 14px;
+  font-family: var(--mono-font);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.empty-line {
+  margin: 0;
+  padding: 16px 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.install-flat-box {
+  margin-top: 8px;
+  padding: 18px 20px;
+  border-radius: var(--radius-card);
+  background: var(--secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.install-steps strong {
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+code {
+  font-family: var(--mono-font);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.danger-zone-row {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (min-width: 640px) {
+  .danger-zone-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+.danger-zone-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+/* ==================== MOBILE BOTTOM TAB BAR (< 1024px) ==================== */
+.mobile-tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 64px;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--surface);
+  border-top: 1px solid var(--border-strong);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  z-index: 30;
+}
+
+@media (min-width: 1024px) {
+  .mobile-tabbar {
+    display: none;
+  }
+}
+
+.mobile-tab-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.mobile-tab-item:hover {
+  background: var(--item-hover);
+}
+
+.mobile-tab-item[aria-current="page"] {
+  color: var(--foreground);
+}
+
+.mobile-tab-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20%;
+  right: 20%;
+  height: 2px;
+  background: var(--primary);
+}

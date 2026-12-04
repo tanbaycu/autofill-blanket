@@ -1,0 +1,802 @@
+import { isValidLuhn } from '../shared/paymentGenerator.js';
+import {
+  attachPasswordEyeButton,
+  createCustomSelect,
+  type CustomSelectController,
+} from '../shared/uiControls.js';
+
+export type PlaygroundFormId =
+  | 'register'
+  | 'auth_security'
+  | 'checkout'
+  | 'kyc_invoice'
+  | 'custom'
+  | 'payment_sandbox';
+
+export interface PlaygroundFieldMeta {
+  name: string;
+  label: string;
+  mode: 'autofill' | 'skip';
+  reason: string;
+  isPassword?: boolean;
+}
+
+export interface RenderedPlaygroundHandle {
+  formEl: HTMLFormElement;
+  fieldsMeta: PlaygroundFieldMeta[];
+  getValues: () => Record<string, string>;
+  getFieldElement: (name: string) => Element | null;
+  destroy: () => void;
+}
+
+const CITY_OPTIONS = [
+  { value: '79 - Thành phố Hồ Chí Minh', label: '79 - Thành phố Hồ Chí Minh' },
+  { value: '01 - Thành phố Hà Nội', label: '01 - Thành phố Hà Nội' },
+  { value: '48 - Thành phố Đà Nẵng', label: '48 - Thành phố Đà Nẵng' },
+  { value: '92 - Thành phố Cần Thơ', label: '92 - Thành phố Cần Thơ' },
+  { value: '31 - Thành phố Hải Phòng', label: '31 - Thành phố Hải Phòng' },
+] as const;
+
+const DISTRICT_OPTIONS = [
+  { value: 'Q. 1', label: 'Q. 1' },
+  { value: 'Q. Cầu Giấy', label: 'Q. Cầu Giấy' },
+  { value: 'Q. Hải Châu', label: 'Q. Hải Châu' },
+  { value: 'Q. Ninh Kiều', label: 'Q. Ninh Kiều' },
+  { value: 'Q. Ngô Quyền', label: 'Q. Ngô Quyền' },
+] as const;
+
+const WARD_OPTIONS = [
+  { value: 'P. Bến Nghé', label: 'P. Bến Nghé' },
+  { value: 'P. Dịch Vọng Hậu', label: 'P. Dịch Vọng Hậu' },
+  { value: 'P. Thạch Thang', label: 'P. Thạch Thang' },
+  { value: 'P. Tân An', label: 'P. Tân An' },
+  { value: 'P. Máy Tơ', label: 'P. Máy Tơ' },
+] as const;
+
+const COUNTRY_OPTIONS = [
+  { value: 'United States', label: 'United States (US)' },
+  { value: 'Việt Nam', label: 'Việt Nam (VN)' },
+  { value: 'United Kingdom', label: 'United Kingdom (UK)' },
+  { value: 'Japan', label: 'Japan (JP)' },
+] as const;
+
+function randomVerificationImageCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  const buf = new Uint32Array(5);
+  crypto.getRandomValues(buf);
+  for (let i = 0; i < 5; i += 1) {
+    out += chars[buf[i] % chars.length];
+  }
+  return out;
+}
+
+/**
+ * Dựng 6 biểu mẫu thử nghiệm thực tế (không dùng control gốc trình duyệt):
+ * 1) register: Modal đăng ký tiếng Việt kiểu ALL4VN (khớp 2 mật khẩu, chặn OTP & Mã bảo mật).
+ * 2) auth_security: Ô đăng nhập gộp + Đổi mật khẩu 3 ô (giữ MK cũ, khớp MK mới, chặn 2FA).
+ * 3) checkout: Giao hàng 3 cấp VN (SĐT +84, chuẩn hóa địa danh hành chính, chặn Coupon & Mã PIN ví).
+ * 4) kyc_invoice: Hóa đơn VAT & KYC (MST, CCCD, Chức danh, Ngày sinh tự chuyển sang ISO yyyy-mm-dd).
+ * 5) payment_sandbox: Thanh toán Sandbox FakeXYZ (Số thẻ Luhn, Chủ thẻ, MM/YY, CVV, Quốc gia & Billing ZIP).
+ * 6) custom: Floating Label (nhãn đứng sau input không dùng for), từ khóa tùy chỉnh & Textarea Bio.
+ */
+export function renderPlaygroundForm(
+  mountEl: HTMLElement,
+  formId: PlaygroundFormId,
+  onValueChange: () => void,
+): RenderedPlaygroundHandle {
+  const cleanups: Array<() => void> = [];
+
+  if (formId === 'register') {
+    const verifyCode = randomVerificationImageCode();
+    mountEl.innerHTML = `
+      <form class="demo-form-card afb-form-scope" id="pg-form-register" novalidate>
+        <div class="demo-form-head">
+          <span class="demo-site-meta">all4vn.id.vn · Modal đăng ký mô phỏng</span>
+          <h2 class="card-heading">Tạo tài khoản mới</h2>
+          <p class="card-sub">Mục có dấu <span class="ui-req" aria-hidden="true">*</span> là bắt buộc.</p>
+        </div>
+
+        <div class="demo-fields-stack">
+          <div class="ui-field">
+            <label for="reg-username" class="ui-label">Tên người dùng <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="reg-username" class="ui-input" name="username" type="text" placeholder="Nhập tên người dùng" autocomplete="off" required />
+          </div>
+
+          <div class="ui-field">
+            <label for="reg-email" class="ui-label">Email <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="reg-email" class="ui-input" name="email" type="text" placeholder="Địa chỉ email" autocomplete="off" required />
+          </div>
+
+          <div class="ui-field">
+            <label for="reg-email-otp" class="ui-label">Mã xác nhận email <span class="ui-req" aria-hidden="true">*</span></label>
+            <div class="demo-inline-row">
+              <input id="reg-email-otp" class="ui-input" name="email_code" type="text" placeholder="Nhập mã 6 số" autocomplete="off" />
+              <button type="button" class="ui-btn ui-btn-outline" id="pg-send-otp" aria-label="Gửi mã xác nhận email">Gửi mã</button>
+            </div>
+          </div>
+
+          <div class="ui-field">
+            <label for="reg-password" class="ui-label">Mật khẩu <span class="ui-req" aria-hidden="true">*</span></label>
+            <div class="ui-input-wrap">
+              <input id="reg-password" class="ui-input has-pwd-toggle" name="password" type="password" placeholder="Tạo mật khẩu" autocomplete="new-password" required />
+              <button id="reg-pwd-eye" type="button" class="ui-pwd-eye"></button>
+            </div>
+          </div>
+
+          <div class="ui-field">
+            <label for="reg-confirm-password" class="ui-label">Xác nhận mật khẩu <span class="ui-req" aria-hidden="true">*</span></label>
+            <div class="ui-input-wrap">
+              <input id="reg-confirm-password" class="ui-input has-pwd-toggle" name="confirm_password" type="password" placeholder="Nhập lại mật khẩu" autocomplete="new-password" required />
+              <button id="reg-confirm-eye" type="button" class="ui-pwd-eye"></button>
+            </div>
+          </div>
+
+          <div class="ui-field">
+            <label for="reg-verify-img" class="ui-label">Mã xác nhận</label>
+            <div class="demo-inline-row">
+              <input id="reg-verify-img" class="ui-input" name="verification_image_code" type="text" placeholder="Nhập mã" autocomplete="off" />
+              <button type="button" class="captcha-chip" id="pg-verify-refresh" aria-label="Đổi mã xác nhận khác">
+                <span id="pg-verify-code" class="captcha-code-text">${verifyCode}</span>
+                <span class="captcha-refresh-text">Đổi mã</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Đăng ký ngay</button>
+        <p id="pg-form-result" class="demo-feedback" hidden></p>
+      </form>
+    `;
+
+    const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-register')!;
+    attachPasswordEyeButton(
+      formEl.querySelector<HTMLInputElement>('#reg-password')!,
+      formEl.querySelector<HTMLButtonElement>('#reg-pwd-eye')!,
+    );
+    attachPasswordEyeButton(
+      formEl.querySelector<HTMLInputElement>('#reg-confirm-password')!,
+      formEl.querySelector<HTMLButtonElement>('#reg-confirm-eye')!,
+    );
+
+    const otpBtn = formEl.querySelector<HTMLButtonElement>('#pg-send-otp');
+    const refreshBtn = formEl.querySelector<HTMLButtonElement>('#pg-verify-refresh');
+    const codeSpan = formEl.querySelector<HTMLSpanElement>('#pg-verify-code');
+    const resultEl = formEl.querySelector<HTMLParagraphElement>('#pg-form-result');
+
+    otpBtn?.addEventListener('click', () => {
+      otpBtn.textContent = 'Đã gửi';
+      window.setTimeout(() => {
+        if (otpBtn.isConnected) otpBtn.textContent = 'Gửi mã';
+      }, 2500);
+    });
+
+    refreshBtn?.addEventListener('click', () => {
+      if (codeSpan) codeSpan.textContent = randomVerificationImageCode();
+    });
+
+    formEl.addEventListener('input', onValueChange);
+    formEl.addEventListener('change', onValueChange);
+
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!resultEl) return;
+      const data = new FormData(formEl);
+      const user = String(data.get('username') ?? '').trim();
+      const email = String(data.get('email') ?? '').trim();
+      const otp = String(data.get('email_code') ?? '').trim();
+      const pwd = String(data.get('password') ?? '');
+      const confirmPwd = String(data.get('confirm_password') ?? '');
+      const verifyImg = String(data.get('verification_image_code') ?? '').trim();
+
+      const pwdMatch = pwd.length > 0 && pwd === confirmPwd;
+      const safeSkipped = otp === '' && verifyImg === '';
+
+      resultEl.hidden = false;
+      if (user && email && pwdMatch && safeSkipped) {
+        resultEl.dataset.tone = 'ok';
+        resultEl.textContent =
+          'Kiểm tra đạt: Tên người dùng, Email và cặp Mật khẩu khớp nhau, hai ô Mã xác nhận được giữ trống an toàn.';
+      } else if (pwd && !pwdMatch) {
+        resultEl.dataset.tone = 'warn';
+        resultEl.textContent = 'Mật khẩu và Xác nhận mật khẩu chưa khớp nhau.';
+      } else {
+        resultEl.dataset.tone = 'warn';
+        resultEl.textContent = 'Hãy nhấn vào ô Tên người dùng hoặc bấm "Điền thử biểu mẫu" để kiểm chứng.';
+      }
+    });
+
+    const fieldsMeta: PlaygroundFieldMeta[] = [
+      { name: 'username', label: 'Tên người dùng', mode: 'autofill', reason: 'Tự điền' },
+      { name: 'email', label: 'Email', mode: 'autofill', reason: 'Tự điền' },
+      { name: 'email_code', label: 'Mã xác nhận email', mode: 'skip', reason: 'Bỏ qua · OTP' },
+      { name: 'password', label: 'Mật khẩu', mode: 'autofill', reason: 'Tự điền', isPassword: true },
+      { name: 'confirm_password', label: 'Xác nhận mật khẩu', mode: 'autofill', reason: 'Khớp mật khẩu', isPassword: true },
+      { name: 'verification_image_code', label: 'Mã xác nhận', mode: 'skip', reason: 'Bỏ qua · Mã bảo mật' },
+    ];
+
+    return {
+      formEl,
+      fieldsMeta,
+      getValues: () => {
+        const data = new FormData(formEl);
+        return {
+          username: String(data.get('username') ?? ''),
+          email: String(data.get('email') ?? ''),
+          email_code: String(data.get('email_code') ?? ''),
+          password: String(data.get('password') ?? ''),
+          confirm_password: String(data.get('confirm_password') ?? ''),
+          verification_image_code: String(data.get('verification_image_code') ?? ''),
+        };
+      },
+      getFieldElement: (name) => formEl.querySelector(`[name="${name}"]`),
+      destroy: () => cleanups.forEach((fn) => fn()),
+    };
+  }
+
+  if (formId === 'auth_security') {
+    mountEl.innerHTML = `
+      <form class="demo-form-card afb-form-scope" id="pg-form-auth" novalidate>
+        <div class="demo-form-head">
+          <span class="demo-site-meta">account.example.vn · Đổi mật khẩu &amp; Định danh gộp</span>
+          <h2 class="card-heading">Cập nhật mật khẩu tài khoản</h2>
+          <p class="card-sub">Thử bấm vào ô Mật khẩu mới rồi chọn "Đề xuất mật khẩu mạnh": ô Mật khẩu hiện tại giữ nguyên mật khẩu cũ trong hồ sơ.</p>
+        </div>
+
+        <div class="demo-fields-stack">
+          <div class="ui-field">
+            <label for="auth-login-id" class="ui-label">Email hoặc Tên đăng nhập <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="auth-login-id" class="ui-input" name="login_id" type="text" placeholder="Email hoặc Số điện thoại" autocomplete="off" required />
+          </div>
+
+          <div class="ui-field">
+            <label for="auth-current-pwd" class="ui-label">Mật khẩu hiện tại <span class="ui-req" aria-hidden="true">*</span></label>
+            <div class="ui-input-wrap">
+              <input id="auth-current-pwd" class="ui-input has-pwd-toggle" name="current_password" type="password" placeholder="Nhập mật khẩu cũ" autocomplete="current-password" required />
+              <button id="auth-cur-eye" type="button" class="ui-pwd-eye"></button>
+            </div>
+          </div>
+
+          <div class="ui-field">
+            <label for="auth-new-pwd" class="ui-label">Mật khẩu mới <span class="ui-req" aria-hidden="true">*</span></label>
+            <div class="ui-input-wrap">
+              <input id="auth-new-pwd" class="ui-input has-pwd-toggle" name="new_password" type="password" placeholder="Tạo mật khẩu mới" autocomplete="new-password" required />
+              <button id="auth-new-eye" type="button" class="ui-pwd-eye"></button>
+            </div>
+          </div>
+
+          <div class="ui-field">
+            <label for="auth-confirm-new-pwd" class="ui-label">Nhập lại mật khẩu mới <span class="ui-req" aria-hidden="true">*</span></label>
+            <div class="ui-input-wrap">
+              <input id="auth-confirm-new-pwd" class="ui-input has-pwd-toggle" name="confirm_new_password" type="password" placeholder="Xác nhận mật khẩu mới" autocomplete="new-password" required />
+              <button id="auth-cfm-eye" type="button" class="ui-pwd-eye"></button>
+            </div>
+          </div>
+
+          <div class="ui-field">
+            <label for="auth-2fa" class="ui-label">Mã xác thực 2FA (6 số)</label>
+            <input id="auth-2fa" class="ui-input" name="totp_code" type="text" inputmode="numeric" maxlength="6" placeholder="Nhập mã 6 số từ ứng dụng" autocomplete="one-time-code" />
+          </div>
+        </div>
+
+        <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Lưu mật khẩu mới</button>
+        <p id="pg-form-result" class="demo-feedback" hidden></p>
+      </form>
+    `;
+
+    const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-auth')!;
+    attachPasswordEyeButton(
+      formEl.querySelector<HTMLInputElement>('#auth-current-pwd')!,
+      formEl.querySelector<HTMLButtonElement>('#auth-cur-eye')!,
+    );
+    attachPasswordEyeButton(
+      formEl.querySelector<HTMLInputElement>('#auth-new-pwd')!,
+      formEl.querySelector<HTMLButtonElement>('#auth-new-eye')!,
+    );
+    attachPasswordEyeButton(
+      formEl.querySelector<HTMLInputElement>('#auth-confirm-new-pwd')!,
+      formEl.querySelector<HTMLButtonElement>('#auth-cfm-eye')!,
+    );
+
+    const resultEl = formEl.querySelector<HTMLParagraphElement>('#pg-form-result');
+    formEl.addEventListener('input', onValueChange);
+    formEl.addEventListener('change', onValueChange);
+
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!resultEl) return;
+      const data = new FormData(formEl);
+      const curPwd = String(data.get('current_password') ?? '');
+      const newPwd = String(data.get('new_password') ?? '');
+      const cfmPwd = String(data.get('confirm_new_password') ?? '');
+      const totp = String(data.get('totp_code') ?? '').trim();
+
+      resultEl.hidden = false;
+      if (newPwd && newPwd === cfmPwd && totp === '') {
+        resultEl.dataset.tone = 'ok';
+        resultEl.textContent =
+          curPwd && curPwd !== newPwd
+            ? 'Xuất sắc: Mật khẩu hiện tại giữ riêng, cặp Mật khẩu mới khớp nhau và mã 2FA được bảo vệ trống.'
+            : 'Cặp Mật khẩu mới khớp nhau và mã 2FA được bỏ qua an toàn.';
+      } else {
+        resultEl.dataset.tone = 'warn';
+        resultEl.textContent = 'Hãy thử chọn "Đề xuất mật khẩu mạnh" trên ô Mật khẩu mới để kiểm chứng tách 3 ô mật khẩu.';
+      }
+    });
+
+    const fieldsMeta: PlaygroundFieldMeta[] = [
+      { name: 'login_id', label: 'Email / Tên đăng nhập', mode: 'autofill', reason: 'Định danh gộp' },
+      { name: 'current_password', label: 'Mật khẩu hiện tại', mode: 'autofill', reason: 'Giữ MK cũ', isPassword: true },
+      { name: 'new_password', label: 'Mật khẩu mới', mode: 'autofill', reason: 'MK mới', isPassword: true },
+      { name: 'confirm_new_password', label: 'Nhập lại MK mới', mode: 'autofill', reason: 'Khớp MK mới', isPassword: true },
+      { name: 'totp_code', label: 'Mã xác thực 2FA', mode: 'skip', reason: 'Bỏ qua · 2FA' },
+    ];
+
+    return {
+      formEl,
+      fieldsMeta,
+      getValues: () => {
+        const data = new FormData(formEl);
+        return {
+          login_id: String(data.get('login_id') ?? ''),
+          current_password: String(data.get('current_password') ?? ''),
+          new_password: String(data.get('new_password') ?? ''),
+          confirm_new_password: String(data.get('confirm_new_password') ?? ''),
+          totp_code: String(data.get('totp_code') ?? ''),
+        };
+      },
+      getFieldElement: (name) => formEl.querySelector(`[name="${name}"]`),
+      destroy: () => cleanups.forEach((fn) => fn()),
+    };
+  }
+
+  if (formId === 'checkout') {
+    mountEl.innerHTML = `
+      <form class="demo-form-card afb-form-scope" id="pg-form-checkout" novalidate>
+        <div class="demo-form-head">
+          <span class="demo-site-meta">shop.example.vn · Giao hàng 3 cấp VN &amp; Chặn mã PIN</span>
+          <h2 class="card-heading">Thông tin giao nhận hàng</h2>
+        </div>
+
+        <div class="form-two-col">
+          <div class="ui-field">
+            <label for="ck-name" class="ui-label">Họ và tên người nhận</label>
+            <input id="ck-name" class="ui-input" name="fullname" type="text" autocomplete="off" />
+          </div>
+
+          <div class="ui-field">
+            <label for="ck-phone" class="ui-label">Số điện thoại quốc tế</label>
+            <input id="ck-phone" class="ui-input" name="phone" type="tel" placeholder="+84 912 345 678" autocomplete="off" />
+          </div>
+
+          <div class="ui-field field-span-2">
+            <label for="ck-email" class="ui-label">Email nhận hóa đơn</label>
+            <input id="ck-email" class="ui-input" name="email" type="email" autocomplete="off" />
+          </div>
+
+          <div class="ui-field field-span-2">
+            <label for="ck-address" class="ui-label">Số nhà, tên đường</label>
+            <input id="ck-address" class="ui-input" name="address" type="text" autocomplete="off" />
+          </div>
+
+          <div class="ui-field">
+            <label for="ck-city" class="ui-label">Tỉnh / Thành phố</label>
+            <div id="ck-city-mount"></div>
+          </div>
+
+          <div class="ui-field">
+            <label for="ck-district" class="ui-label">Quận / Huyện</label>
+            <div id="ck-district-mount"></div>
+          </div>
+
+          <div class="ui-field">
+            <label for="ck-ward" class="ui-label">Phường / Xã</label>
+            <div id="ck-ward-mount"></div>
+          </div>
+
+          <div class="ui-field">
+            <label for="ck-zip" class="ui-label">Mã bưu chính</label>
+            <input id="ck-zip" class="ui-input" name="postal_code" type="text" autocomplete="off" />
+          </div>
+
+          <div class="ui-field">
+            <label for="ck-coupon" class="ui-label">Mã giảm giá</label>
+            <input id="ck-coupon" class="ui-input" name="coupon" type="text" placeholder="Tự động bỏ qua" autocomplete="off" />
+          </div>
+
+          <div class="ui-field">
+            <label for="ck-pin" class="ui-label">Mã PIN ví điện tử</label>
+            <input id="ck-pin" class="ui-input" name="wallet_pin" type="text" placeholder="Luôn chặn bảo mật" autocomplete="off" />
+          </div>
+
+          <div class="ui-field field-span-2">
+            <label for="ck-note" class="ui-label">Ghi chú giao hàng</label>
+            <textarea id="ck-note" class="ui-textarea" name="delivery_note" placeholder="Ví dụ: giao giờ hành chính"></textarea>
+          </div>
+        </div>
+
+        <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Xác nhận đơn hàng</button>
+        <p id="pg-form-result" class="demo-feedback" hidden></p>
+      </form>
+    `;
+
+    const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-checkout')!;
+    const citySelect: CustomSelectController = createCustomSelect({
+      id: 'ck-city',
+      options: CITY_OPTIONS,
+      value: '',
+      placeholder: 'Chọn tỉnh, thành phố',
+      ariaLabel: 'Tỉnh / Thành phố',
+      afbFieldName: 'city',
+      onChange: () => onValueChange(),
+    });
+    const districtSelect: CustomSelectController = createCustomSelect({
+      id: 'ck-district',
+      options: DISTRICT_OPTIONS,
+      value: '',
+      placeholder: 'Chọn quận, huyện',
+      ariaLabel: 'Quận / Huyện',
+      afbFieldName: 'district',
+      onChange: () => onValueChange(),
+    });
+    const wardSelect: CustomSelectController = createCustomSelect({
+      id: 'ck-ward',
+      options: WARD_OPTIONS,
+      value: '',
+      placeholder: 'Chọn phường, xã',
+      ariaLabel: 'Phường / Xã',
+      afbFieldName: 'ward',
+      onChange: () => onValueChange(),
+    });
+
+    formEl.querySelector('#ck-city-mount')!.appendChild(citySelect.root);
+    formEl.querySelector('#ck-district-mount')!.appendChild(districtSelect.root);
+    formEl.querySelector('#ck-ward-mount')!.appendChild(wardSelect.root);
+    cleanups.push(
+      () => citySelect.destroy(),
+      () => districtSelect.destroy(),
+      () => wardSelect.destroy(),
+    );
+
+    const resultEl = formEl.querySelector<HTMLParagraphElement>('#pg-form-result');
+    formEl.addEventListener('input', onValueChange);
+    formEl.addEventListener('change', onValueChange);
+
+    const getValues = (): Record<string, string> => {
+      const data = new FormData(formEl);
+      return {
+        fullname: String(data.get('fullname') ?? ''),
+        phone: String(data.get('phone') ?? ''),
+        email: String(data.get('email') ?? ''),
+        address: String(data.get('address') ?? ''),
+        city: citySelect.getValue(),
+        district: districtSelect.getValue(),
+        ward: wardSelect.getValue(),
+        postal_code: String(data.get('postal_code') ?? ''),
+        coupon: String(data.get('coupon') ?? ''),
+        wallet_pin: String(data.get('wallet_pin') ?? ''),
+        delivery_note: String(data.get('delivery_note') ?? ''),
+      };
+    };
+
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!resultEl) return;
+      const vals = getValues();
+      const filled = ['fullname', 'phone', 'email', 'address', 'city', 'district', 'ward', 'postal_code', 'delivery_note'].filter(
+        (key) => vals[key].trim().length > 0,
+      );
+      const safe = vals.coupon.trim() === '' && vals.wallet_pin.trim() === '';
+      resultEl.hidden = false;
+      resultEl.dataset.tone = filled.length >= 7 && safe ? 'ok' : 'warn';
+      resultEl.textContent = `Đã điền ${filled.length}/9 trường giao hàng (SĐT tự đổi +84, khớp 3 cấp địa danh) · Mã giảm giá & Mã PIN ${safe ? 'giữ trống an toàn' : 'cần kiểm tra'}.`;
+    });
+
+    const fieldsMeta: PlaygroundFieldMeta[] = [
+      { name: 'fullname', label: 'Họ và tên', mode: 'autofill', reason: 'Tự điền' },
+      { name: 'phone', label: 'SĐT (+84 tự đổi)', mode: 'autofill', reason: 'Định dạng +84' },
+      { name: 'email', label: 'Email nhận hóa đơn', mode: 'autofill', reason: 'Tự điền' },
+      { name: 'address', label: 'Số nhà, đường', mode: 'autofill', reason: 'Tự điền' },
+      { name: 'city', label: 'Tỉnh / Thành phố', mode: 'autofill', reason: 'Chuẩn hóa VN' },
+      { name: 'district', label: 'Quận / Huyện', mode: 'autofill', reason: 'Chuẩn hóa VN' },
+      { name: 'ward', label: 'Phường / Xã', mode: 'autofill', reason: 'Chuẩn hóa VN' },
+      { name: 'coupon', label: 'Mã giảm giá', mode: 'skip', reason: 'Bỏ qua · Khuyến mãi' },
+      { name: 'wallet_pin', label: 'Mã PIN ví', mode: 'skip', reason: 'Bỏ qua · Mã PIN' },
+    ];
+
+    return {
+      formEl,
+      fieldsMeta,
+      getValues,
+      getFieldElement: (name) => formEl.querySelector(`[name="${name}"], [data-afb-field="${name}"]`),
+      destroy: () => cleanups.forEach((fn) => fn()),
+    };
+  }
+
+  if (formId === 'kyc_invoice') {
+    mountEl.innerHTML = `
+      <form class="demo-form-card afb-form-scope" id="pg-form-kyc" novalidate>
+        <div class="demo-form-head">
+          <span class="demo-site-meta">invoice.saoviet-digital.vn · Xuất hóa đơn VAT &amp; Định danh KYC</span>
+          <h2 class="card-heading">Thông tin xuất hóa đơn &amp; Định danh</h2>
+          <p class="card-sub">Ngày sinh lưu dạng dd/mm/yyyy tự động chuyển đổi sang chuẩn ISO yyyy-mm-dd khi điền vào ô này.</p>
+        </div>
+
+        <div class="form-two-col">
+          <div class="ui-field field-span-2">
+            <label for="kyc-company" class="ui-label">Tên công ty / Đơn vị</label>
+            <input id="kyc-company" class="ui-input" name="company" type="text" placeholder="Nhập tên công ty" autocomplete="organization" />
+          </div>
+
+          <div class="ui-field">
+            <label for="kyc-tax" class="ui-label">Mã số thuế (MST)</label>
+            <input id="kyc-tax" class="ui-input" name="tax_id" type="text" placeholder="Nhập mã số thuế 10 số" autocomplete="off" />
+          </div>
+
+          <div class="ui-field">
+            <label for="kyc-job" class="ui-label">Chức danh / Phòng ban</label>
+            <input id="kyc-job" class="ui-input" name="job_title" type="text" placeholder="Ví dụ: Trưởng phòng" autocomplete="organization-title" />
+          </div>
+
+          <div class="ui-field">
+            <label for="kyc-cccd" class="ui-label">Số CCCD / Hộ chiếu</label>
+            <input id="kyc-cccd" class="ui-input" name="identity_id" type="text" placeholder="12 chữ số định danh" autocomplete="off" />
+          </div>
+
+          <div class="ui-field">
+            <label for="kyc-dob" class="ui-label">Ngày sinh (ISO yyyy-mm-dd)</label>
+            <input id="kyc-dob" class="ui-input" name="birth_date" type="text" placeholder="yyyy-mm-dd" data-date-format="iso" autocomplete="bday" />
+          </div>
+
+          <div class="ui-field field-span-2">
+            <label for="kyc-pin" class="ui-label">Mã PIN ngân hàng (chặn điền)</label>
+            <input id="kyc-pin" class="ui-input" name="bank_pin" type="text" placeholder="Luôn giữ trống bảo mật" autocomplete="off" />
+          </div>
+        </div>
+
+        <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Xác nhận xuất hóa đơn</button>
+        <p id="pg-form-result" class="demo-feedback" hidden></p>
+      </form>
+    `;
+
+    const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-kyc')!;
+    const resultEl = formEl.querySelector<HTMLParagraphElement>('#pg-form-result');
+    formEl.addEventListener('input', onValueChange);
+    formEl.addEventListener('change', onValueChange);
+
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!resultEl) return;
+      const data = new FormData(formEl);
+      const dob = String(data.get('birth_date') ?? '').trim();
+      const pin = String(data.get('bank_pin') ?? '').trim();
+      const isoOk = /^\d{4}-\d{2}-\d{2}$/.test(dob);
+      resultEl.hidden = false;
+      resultEl.dataset.tone = isoOk && pin === '' ? 'ok' : 'warn';
+      resultEl.textContent =
+        isoOk && pin === ''
+          ? `Đạt chuẩn: Ngày sinh đã chuyển sang ISO (${dob}), MST & CCCD đã điền và Mã PIN ngân hàng được giữ trống.`
+          : 'Hãy bấm "Điền thử biểu mẫu" để kiểm chứng chuyển đổi ngày sinh ISO và chặn Mã PIN.';
+    });
+
+    const fieldsMeta: PlaygroundFieldMeta[] = [
+      { name: 'company', label: 'Tên công ty / Đơn vị', mode: 'autofill', reason: 'Tự điền' },
+      { name: 'tax_id', label: 'Mã số thuế (MST)', mode: 'autofill', reason: 'Thuế GTGT' },
+      { name: 'job_title', label: 'Chức danh', mode: 'autofill', reason: 'Nghề nghiệp' },
+      { name: 'identity_id', label: 'Số CCCD / Định danh', mode: 'autofill', reason: 'Định danh KYC' },
+      { name: 'birth_date', label: 'Ngày sinh (ISO)', mode: 'autofill', reason: 'Tự đổi yyyy-mm-dd' },
+      { name: 'bank_pin', label: 'Mã PIN ngân hàng', mode: 'skip', reason: 'Bỏ qua · Mã PIN' },
+    ];
+
+    return {
+      formEl,
+      fieldsMeta,
+      getValues: () => {
+        const data = new FormData(formEl);
+        return {
+          company: String(data.get('company') ?? ''),
+          tax_id: String(data.get('tax_id') ?? ''),
+          job_title: String(data.get('job_title') ?? ''),
+          identity_id: String(data.get('identity_id') ?? ''),
+          birth_date: String(data.get('birth_date') ?? ''),
+          bank_pin: String(data.get('bank_pin') ?? ''),
+        };
+      },
+      getFieldElement: (name) => formEl.querySelector(`[name="${name}"]`),
+      destroy: () => cleanups.forEach((fn) => fn()),
+    };
+  }
+
+  if (formId === 'payment_sandbox') {
+    mountEl.innerHTML = `
+      <form class="demo-form-card afb-form-scope" id="pg-form-payment" novalidate>
+        <div class="demo-form-head">
+          <span class="demo-site-meta">checkout.sandbox.dev · Thẻ kiểm thử Luhn &amp; Billing FakeXYZ</span>
+          <h2 class="card-heading">Thanh toán Sandbox (FakeXYZ)</h2>
+          <p class="card-sub">Nhấn vào ô Số thẻ để chọn Visa 4242, Mastercard 5555, Amex 15 số hoặc sinh số Luhn ngẫu nhiên kèm mã ZIP.</p>
+        </div>
+
+        <div class="form-two-col">
+          <div class="ui-field field-span-2">
+            <label for="pay-holder" class="ui-label">Tên in trên thẻ <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="pay-holder" class="ui-input" name="cc_name" type="text" placeholder="NGUYEN MINH KHOI" autocomplete="cc-name" required />
+          </div>
+
+          <div class="ui-field field-span-2">
+            <label for="pay-number" class="ui-label">Số thẻ thanh toán <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="pay-number" class="ui-input" name="cc_number" type="text" inputmode="numeric" placeholder="4242 4242 4242 4242" autocomplete="cc-number" required />
+          </div>
+
+          <div class="ui-field">
+            <label for="pay-exp" class="ui-label">Ngày hết hạn (MM/YY) <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="pay-exp" class="ui-input" name="cc_exp" type="text" placeholder="MM/YY" autocomplete="cc-exp" required />
+          </div>
+
+          <div class="ui-field">
+            <label for="pay-cvc" class="ui-label">Mã bảo mật CVV / CVC <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="pay-cvc" class="ui-input" name="cc_csc" type="text" inputmode="numeric" placeholder="3 hoặc 4 chữ số" autocomplete="cc-csc" required />
+          </div>
+
+          <div class="ui-field">
+            <label for="pay-country" class="ui-label">Quốc gia thanh toán</label>
+            <div id="pay-country-mount"></div>
+          </div>
+
+          <div class="ui-field">
+            <label for="pay-zip" class="ui-label">Mã bưu chính / Billing ZIP</label>
+            <input id="pay-zip" class="ui-input" name="postal_code" type="text" placeholder="19801" autocomplete="postal-code" />
+          </div>
+        </div>
+
+        <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Kiểm tra thẻ Luhn</button>
+        <p id="pg-form-result" class="demo-feedback" hidden></p>
+      </form>
+    `;
+
+    const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-payment')!;
+    const countrySelect: CustomSelectController = createCustomSelect({
+      id: 'pay-country',
+      options: COUNTRY_OPTIONS,
+      value: '',
+      placeholder: 'Chọn quốc gia',
+      ariaLabel: 'Quốc gia thanh toán',
+      afbFieldName: 'country',
+      onChange: () => onValueChange(),
+    });
+    formEl.querySelector('#pay-country-mount')!.appendChild(countrySelect.root);
+    cleanups.push(() => countrySelect.destroy());
+
+    const resultEl = formEl.querySelector<HTMLParagraphElement>('#pg-form-result');
+    formEl.addEventListener('input', onValueChange);
+    formEl.addEventListener('change', onValueChange);
+
+    const getValues = (): Record<string, string> => {
+      const data = new FormData(formEl);
+      return {
+        cc_name: String(data.get('cc_name') ?? ''),
+        cc_number: String(data.get('cc_number') ?? ''),
+        cc_exp: String(data.get('cc_exp') ?? ''),
+        cc_csc: String(data.get('cc_csc') ?? ''),
+        country: countrySelect.getValue(),
+        postal_code: String(data.get('postal_code') ?? ''),
+      };
+    };
+
+    formEl.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!resultEl) return;
+      const vals = getValues();
+      const luhnOk = isValidLuhn(vals.cc_number);
+      const expOk = /^\d{2}\/\d{2,4}$/.test(vals.cc_exp.trim());
+      const cvcOk = /^\d{3,4}$/.test(vals.cc_csc.trim());
+
+      resultEl.hidden = false;
+      if (luhnOk && expOk && cvcOk) {
+        resultEl.dataset.tone = 'ok';
+        resultEl.textContent = `Hợp lệ Luhn 100%: Thẻ Sandbox (${vals.cc_number}), hạn ${vals.cc_exp}, CVV ${vals.cc_csc} sẵn sàng test cổng thanh toán.`;
+      } else {
+        resultEl.dataset.tone = 'warn';
+        resultEl.textContent = 'Hãy nhấn vào ô Số thẻ để chọn thẻ Visa/Mastercard/Amex hoặc thẻ Luhn FakeXYZ.';
+      }
+    });
+
+    const fieldsMeta: PlaygroundFieldMeta[] = [
+      { name: 'cc_name', label: 'Tên in trên thẻ', mode: 'autofill', reason: 'Chủ thẻ FakeXYZ' },
+      { name: 'cc_number', label: 'Số thẻ Luhn', mode: 'autofill', reason: 'BIN test Sandbox' },
+      { name: 'cc_exp', label: 'Ngày hết hạn', mode: 'autofill', reason: 'Định dạng MM/YY' },
+      { name: 'cc_csc', label: 'Mã CVV / CVC', mode: 'autofill', reason: '3-4 chữ số' },
+      { name: 'country', label: 'Quốc gia thanh toán', mode: 'autofill', reason: 'Billing Country' },
+      { name: 'postal_code', label: 'Mã ZIP / Postal', mode: 'autofill', reason: 'Billing ZIP' },
+    ];
+
+    return {
+      formEl,
+      fieldsMeta,
+      getValues,
+      getFieldElement: (name) => formEl.querySelector(`[name="${name}"], [data-afb-field="${name}"]`),
+      destroy: () => cleanups.forEach((fn) => fn()),
+    };
+  }
+
+  mountEl.innerHTML = `
+    <form class="demo-form-card afb-form-scope" id="pg-form-custom" novalidate>
+      <div class="demo-form-head">
+        <span class="demo-site-meta">career.example.vn · Floating Label (MUI/Bootstrap) &amp; Từ khóa tùy chỉnh</span>
+        <h2 class="card-heading">Hồ sơ ứng tuyển trực tuyến</h2>
+        <p class="card-sub">Các ô bên dưới dùng cấu trúc Floating Label (nhãn đặt SAU thẻ input, không gắn thuộc tính for).</p>
+      </div>
+
+      <div class="form-two-col">
+        <div class="floating-field">
+          <input class="ui-input floating-input" name="f1" type="text" placeholder=" " autocomplete="off" />
+          <label class="floating-label">Họ và tên</label>
+        </div>
+
+        <div class="floating-field">
+          <input class="ui-input floating-input" name="f2" type="text" placeholder=" " autocomplete="off" />
+          <label class="floating-label">Email liên hệ</label>
+        </div>
+
+        <div class="ui-field">
+          <label for="cs-mssv" class="ui-label">Mã sinh viên / Nhân sự</label>
+          <input id="cs-mssv" class="ui-input" name="student_id" type="text" autocomplete="off" />
+        </div>
+
+        <div class="ui-field">
+          <label for="cs-github" class="ui-label">Link GitHub</label>
+          <input id="cs-github" class="ui-input" name="github" type="text" autocomplete="off" />
+        </div>
+
+        <div class="ui-field field-span-2">
+          <label for="cs-bio" class="ui-label">Giới thiệu ngắn (Textarea)</label>
+          <textarea id="cs-bio" class="ui-textarea" name="bio" placeholder="Mô tả ngắn gọn về bản thân"></textarea>
+        </div>
+      </div>
+
+      <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Kiểm tra kết quả</button>
+      <p id="pg-form-result" class="demo-feedback" hidden></p>
+    </form>
+  `;
+
+  const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-custom')!;
+  const resultEl = formEl.querySelector<HTMLParagraphElement>('#pg-form-result');
+  formEl.addEventListener('input', onValueChange);
+  formEl.addEventListener('change', onValueChange);
+
+  formEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!resultEl) return;
+    const data = new FormData(formEl);
+    const filled = ['f1', 'f2', 'student_id', 'github', 'bio'].filter(
+      (key) => String(data.get(key) ?? '').trim().length > 0,
+    );
+    resultEl.hidden = false;
+    resultEl.dataset.tone = filled.length >= 4 ? 'ok' : 'warn';
+    resultEl.textContent = `Đã điền ${filled.length}/5 trường (gồm Floating Label không có thuộc tính for, từ khóa tùy chỉnh và Textarea).`;
+  });
+
+  const fieldsMeta: PlaygroundFieldMeta[] = [
+    { name: 'f1', label: 'Họ và tên (Floating)', mode: 'autofill', reason: 'Nhãn đặt sau input' },
+    { name: 'f2', label: 'Email (Floating)', mode: 'autofill', reason: 'Nhãn đặt sau input' },
+    { name: 'student_id', label: 'Mã sinh viên / Nhân sự', mode: 'autofill', reason: 'Từ khóa tùy chỉnh' },
+    { name: 'github', label: 'Link GitHub', mode: 'autofill', reason: 'Từ khóa tùy chỉnh' },
+    { name: 'bio', label: 'Giới thiệu ngắn', mode: 'autofill', reason: 'Textarea Bio' },
+  ];
+
+  return {
+    formEl,
+    fieldsMeta,
+    getValues: () => {
+      const data = new FormData(formEl);
+      return {
+        f1: String(data.get('f1') ?? ''),
+        f2: String(data.get('f2') ?? ''),
+        student_id: String(data.get('student_id') ?? ''),
+        github: String(data.get('github') ?? ''),
+        bio: String(data.get('bio') ?? ''),
+      };
+    },
+    getFieldElement: (name) => formEl.querySelector(`[name="${name}"]`),
+    destroy: () => cleanups.forEach((fn) => fn()),
+  };
+}

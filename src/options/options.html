@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Auto-Fill Blanket Studio</title>
+    <link rel="icon" type="image/png" href="./icons/icon-32.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./options.css" />
+  </head>
+  <body>
+    <div id="app-shell" class="app-shell">
+      <!-- Sidebar phẳng trắng đồng nhất vạch chia 1px kiểu Credor Bank -->
+      <aside id="app-sidebar" class="app-sidebar" aria-label="Điều hướng chính" data-afb-ignore="true">
+        <div class="sidebar-brand-block">
+          <span class="sidebar-brand-wordmark">AUTO-FILL BLANKET</span>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Các mục chính">
+          <button type="button" class="side-link" data-tab="playground" aria-current="page">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+            <span class="side-label">Phòng thử nghiệm</span>
+          </button>
+
+          <button type="button" class="side-link" data-tab="profiles">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="2" />
+              <path d="M2 10h20" />
+            </svg>
+            <span class="side-label">Hồ sơ cá nhân</span>
+            <span id="sidebar-profile-count" class="side-count-pill">3</span>
+          </button>
+
+          <button type="button" class="side-link" data-tab="samples">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m16 3 4 4-4 4" />
+              <path d="M20 7H4" />
+              <path d="m8 21-4-4 4-4" />
+              <path d="M4 17h16" />
+            </svg>
+            <span class="side-label">Dữ liệu mẫu</span>
+          </button>
+
+          <button type="button" class="side-link" data-tab="domains">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span class="side-label">Ngoại lệ &amp; Sao lưu</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <button id="btn-sidebar-export" type="button" class="side-util-link">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" x2="12" y1="15" y2="3" />
+            </svg>
+            <span>Xuất sao lưu JSON</span>
+          </button>
+
+          <button id="btn-sidebar-guide" type="button" class="side-util-link">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span>Cài đặt · Alt+Shift+F</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Cột chính bên phải -->
+      <div class="app-main-col">
+        <!-- Thanh Header 64px kẻ ô công cụ bên phải giống Credor Bank -->
+        <header class="app-topbar" data-afb-ignore="true">
+          <div class="topbar-left">
+            <span class="mobile-brand-chip" aria-hidden="true">AFB</span>
+            <h1 id="page-heading" class="topbar-title">Phòng thử nghiệm</h1>
+          </div>
+
+          <div class="topbar-cells">
+            <div class="header-cell header-cell-reset">
+              <button
+                id="btn-header-reset"
+                type="button"
+                class="header-action-btn"
+                title="Làm mới biểu mẫu thử nghiệm"
+                aria-label="Làm mới biểu mẫu thử nghiệm"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                  <path d="M3 3v5h5" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="header-cell">
+              <button
+                id="btn-theme-toggle"
+                type="button"
+                class="header-action-btn"
+                title="Chuyển giao diện Sáng / Tối"
+                aria-label="Chuyển giao diện Sáng / Tối"
+              >
+                <svg id="theme-toggle-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="header-cell">
+              <button
+                id="btn-header-sample"
+                type="button"
+                class="header-action-btn header-action-dot-wrap"
+                title="Điền nhanh dữ liệu mẫu ngẫu nhiên"
+                aria-label="Điền nhanh dữ liệu mẫu ngẫu nhiên"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+                </svg>
+                <span class="header-status-dot" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="header-cell">
+              <button
+                id="btn-header-profile"
+                type="button"
+                class="header-action-btn header-avatar-btn"
+                title="Mở hồ sơ mặc định"
+                aria-label="Mở hồ sơ mặc định"
+              >
+                <span id="header-profile-avatar"></span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main class="main-stage">
+          <!-- ==================== MÀN 1: PHÒNG THỬ NGHIỆM (LAYOUT CREDOR 2 CỘT) ==================== -->
+          <section id="panel-playground" class="view-panel credor-split" data-panel="playground">
+            <div class="credor-center">
+              <!-- Dải 1: Số liệu tổng quan + 3 nút tròn #f3f3f3 + 3 thẻ hồ sơ Pastel phẳng -->
+              <div class="center-band hero-band" data-afb-ignore="true">
+                <div class="hero-metric-row">
+                  <div class="hero-metric-copy">
+                    <span class="hero-metric-label">Hồ sơ sẵn sàng</span>
+                    <div id="hero-metric-value" class="hero-metric-value">3 hồ sơ · 14 trường</div>
+                  </div>
+                  <div class="hero-circle-actions">
+                    <button
+                      id="btn-hero-add"
+                      type="button"
+                      class="circle-action-btn"
+                      title="Thêm hồ sơ mới"
+                      aria-label="Thêm hồ sơ mới"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                    </button>
+                    <button
+                      id="btn-hero-sample"
+                      type="button"
+                      class="circle-action-btn"
+                      title="Điền dữ liệu mẫu ngẫu nhiên vào biểu mẫu"
+                      aria-label="Điền dữ liệu mẫu ngẫu nhiên vào biểu mẫu"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m16 3 4 4-4 4" />
+                        <path d="M20 7H4" />
+                        <path d="m8 21-4-4 4-4" />
+                        <path d="M4 17h16" />
+                      </svg>
+                    </button>
+                    <button
+                      id="btn-hero-fill"
+                      type="button"
+                      class="circle-action-btn"
+                      title="Điền nhanh hồ sơ mặc định vào biểu mẫu"
+                      aria-label="Điền nhanh hồ sơ mặc định vào biểu mẫu"
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M7 17 17 7" />
+                        <path d="M7 7h10v10" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  id="hero-pastel-cards"
+                  class="pastel-cards-grid"
+                  role="radiogroup"
+                  aria-label="Chọn nhanh hồ sơ mặc định"
+                ></div>
+              </div>
+
+              <!-- Dải 2: 5 kịch bản biểu mẫu thực tế kiểu My stocks trong Credor -->
+              <div class="center-band templates-band" data-afb-ignore="true">
+                <div class="band-head-row">
+                  <h2 class="band-title">Kịch bản biểu mẫu thực tế</h2>
+                  <div class="band-head-actions">
+                    <button id="btn-capture-playground" type="button" class="ui-btn ui-btn-outline btn-compact">
+                      Lưu thành hồ sơ
+                    </button>
+                    <button id="btn-reset-playground" type="button" class="ui-btn ui-btn-ghost btn-compact">
+                      Làm mới
+                    </button>
+                  </div>
+                </div>
+
+                <div class="template-tiles-grid" role="tablist" aria-label="Chọn kịch bản biểu mẫu thử nghiệm">
+                  <button type="button" class="template-tile pg-seg-btn" data-form-id="register" role="tab" aria-selected="true">
+                    <span class="template-tile-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                        <circle cx="9" cy="7" r="4" />
+                        <path d="M19 8v6M22 11h-6" />
+                      </svg>
+                    </span>
+                    <span class="template-tile-name">Đăng ký tài khoản</span>
+                    <span class="template-tile-meta">
+                      <span>4 ô điền</span>
+                      <span class="tile-pill tile-pill-safe">2 chặn OTP</span>
+                    </span>
+                  </button>
+
+                  <button type="button" class="template-tile pg-seg-btn" data-form-id="auth_security" role="tab" aria-selected="false">
+                    <span class="template-tile-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect width="18" height="11" x="3" y="11" rx="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                      </svg>
+                    </span>
+                    <span class="template-tile-name">Đổi mật khẩu 3 ô</span>
+                    <span class="template-tile-meta">
+                      <span>4 ô điền</span>
+                      <span class="tile-pill tile-pill-safe">Tách MK cũ</span>
+                    </span>
+                  </button>
+
+                  <button type="button" class="template-tile pg-seg-btn" data-form-id="checkout" role="tab" aria-selected="false">
+                    <span class="template-tile-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+                        <path d="M3 6h18" />
+                        <path d="M16 10a4 4 0 0 1-8 0" />
+                      </svg>
+                    </span>
+                    <span class="template-tile-name">Giao hàng 3 cấp VN</span>
+                    <span class="template-tile-meta">
+                      <span>9 ô · +84</span>
+                      <span class="tile-pill tile-pill-safe">Chặn PIN</span>
+                    </span>
+                  </button>
+
+                  <button type="button" class="template-tile pg-seg-btn" data-form-id="kyc_invoice" role="tab" aria-selected="false">
+                    <span class="template-tile-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="5" width="20" height="14" rx="2" />
+                        <circle cx="8" cy="12" r="2" />
+                        <path d="M14 10h4M14 14h4" />
+                      </svg>
+                    </span>
+                    <span class="template-tile-name">Hóa đơn VAT &amp; KYC</span>
+                    <span class="template-tile-meta">
+                      <span>MST · ISO</span>
+                      <span class="tile-pill tile-pill-safe">Chặn PIN</span>
+                    </span>
+                  </button>
+
+                  <button type="button" class="template-tile pg-seg-btn" data-form-id="custom" role="tab" aria-selected="false">
+                    <span class="template-tile-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 20h9" />
+                        <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                      </svg>
+                    </span>
+                    <span class="template-tile-name">Floating UI &amp; Tùy chỉnh</span>
+                    <span class="template-tile-meta">
+                      <span>5 ô điền</span>
+                      <span class="tile-pill tile-pill-neutral">Floating</span>
+                    </span>
+                  </button>
+
+                  <button type="button" class="template-tile pg-seg-btn" data-form-id="payment_sandbox" role="tab" aria-selected="false">
+                    <span class="template-tile-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="5" width="20" height="14" rx="2" />
+                        <line x1="2" x2="22" y1="10" y2="10" />
+                        <line x1="6" x2="10" y1="15" y2="15" />
+                      </svg>
+                    </span>
+                    <span class="template-tile-name">Thẻ Thanh toán FakeXYZ</span>
+                    <span class="template-tile-meta">
+                      <span>Luhn · ZIP</span>
+                      <span class="tile-pill tile-pill-safe">Sandbox</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Dải 3: Biểu mẫu thử nghiệm trực tiếp -->
+              <div class="center-band form-band">
+                <div id="playground-form-mount"></div>
+              </div>
+            </div>
+
+            <!-- Cột phải 328px: Nhận diện trực tiếp (Transactions) + Cơ chế bảo vệ (Savings) -->
+            <aside class="credor-rail" data-afb-ignore="true">
+              <div class="rail-section rail-transactions">
+                <header class="rail-head">
+                  <h2 class="band-title">Nhận diện trực tiếp</h2>
+                  <p id="pg-telemetry-summary" class="rail-sub">
+                    Nhấn vào ô đầu tiên của biểu mẫu để bật menu gợi ý và xem trước đa trường.
+                  </p>
+                </header>
+                <ul id="pg-inspector-list" class="tx-list"></ul>
+              </div>
+
+              <div class="rail-section rail-savings">
+                <h2 class="band-title">Cơ chế bảo vệ</h2>
+                <ul class="protection-list">
+                  <li class="protection-row">
+                    <span class="protection-tile protection-tile-sky" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+                        <path d="m9 12 2 2 4-4" />
+                      </svg>
+                    </span>
+                    <div class="protection-copy">
+                      <span class="protection-title">Chặn OTP &amp; Mã PIN</span>
+                      <span class="protection-sub">Hồ sơ thật không ghi đè ô thẻ</span>
+                    </div>
+                    <span class="protection-stat">100%</span>
+                  </li>
+
+                  <li class="protection-row">
+                    <span class="protection-tile protection-tile-pink" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                      </svg>
+                    </span>
+                    <div class="protection-copy">
+                      <span class="protection-title">Đồng bộ 2 ô mật khẩu</span>
+                      <span class="protection-sub">Mật khẩu và Xác nhận khớp nhau</span>
+                    </div>
+                    <span class="protection-stat">Bật</span>
+                  </li>
+
+                  <li class="protection-row">
+                    <span class="protection-tile protection-tile-mint" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="4" />
+                        <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+                      </svg>
+                    </span>
+                    <div class="protection-copy">
+                      <span class="protection-title">Email alias tên miền</span>
+                      <span class="protection-sub">Tự gắn +domain theo trang web</span>
+                    </div>
+                    <span id="rail-alias-status" class="protection-stat">Sẵn sàng</span>
+                  </li>
+
+                  <li class="protection-row">
+                    <span class="protection-tile protection-tile-sand" aria-hidden="true">
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4" />
+                      </svg>
+                    </span>
+                    <div class="protection-copy">
+                      <span class="protection-title">Mật khẩu ngẫu nhiên</span>
+                      <span class="protection-sub">Sinh bằng Web Crypto cục bộ</span>
+                    </div>
+                    <span id="rail-pwd-len" class="protection-stat">14 ký tự</span>
+                  </li>
+                </ul>
+
+                <button id="btn-rail-fill" type="button" class="ui-btn ui-btn-primary rail-cta-btn">
+                  <span>Điền thử biểu mẫu</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                </button>
+              </div>
+            </aside>
+          </section>
+
+          <!-- ==================== MÀN 2: HỒ SƠ CÁ NHÂN ==================== -->
+          <section id="panel-profiles" class="view-panel single-pane" data-panel="profiles" data-afb-ignore="true" hidden>
+            <div class="center-band">
+              <div class="band-head-row">
+                <div>
+                  <h2 class="band-title">Danh sách hồ sơ</h2>
+                  <p class="band-sub">Chọn một thẻ hồ sơ để chỉnh sửa thông tin điền tự động hoặc đặt làm mặc định.</p>
+                </div>
+                <button id="btn-add-profile" type="button" class="ui-btn ui-btn-primary">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M12 5v14M5 12h14" />
+                  </svg>
+                  <span>Thêm hồ sơ</span>
+                </button>
+              </div>
+              <div id="studio-profile-list" class="profile-cards-strip" role="listbox" aria-label="Danh sách hồ sơ"></div>
+            </div>
+
+            <div class="center-band editor-workspace">
+              <header class="editor-header">
+                <div class="editor-identity">
+                  <span id="editor-avatar-slot"></span>
+                  <div class="editor-identity-text">
+                    <h2 id="editor-title-display" class="editor-profile-title">Cá nhân</h2>
+                    <p id="editor-subtitle-display" class="band-sub">Hồ sơ dùng thường ngày</p>
+                  </div>
+                </div>
+                <div class="editor-actions">
+                  <button id="btn-fill-profile-sample" type="button" class="ui-btn ui-btn-outline">Điền mẫu ngẫu nhiên</button>
+                  <button id="btn-set-default" type="button" class="ui-btn ui-btn-outline">Đặt mặc định</button>
+                  <button id="btn-duplicate-profile" type="button" class="ui-btn ui-btn-outline">Nhân bản</button>
+                  <button id="btn-delete-profile" type="button" class="ui-btn ui-btn-danger">Xoá hồ sơ</button>
+                </div>
+              </header>
+
+              <div class="editor-section">
+                <h3 class="section-sub-heading">Thông tin tài khoản &amp; Ưu tiên trang web</h3>
+                <div class="form-two-col">
+                  <div class="ui-field">
+                    <label for="edit-profile-name" class="ui-label">Tên hồ sơ <span class="ui-req" aria-hidden="true">*</span></label>
+                    <input id="edit-profile-name" class="ui-input" type="text" required />
+                  </div>
+                  <div class="ui-field">
+                    <label for="edit-profile-subtitle" class="ui-label">Mô tả ngắn</label>
+                    <input id="edit-profile-subtitle" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field field-span-2">
+                    <label for="edit-profile-domains" class="ui-label">Tên miền tự ưu tiên hồ sơ này</label>
+                    <input id="edit-profile-domains" class="ui-input" type="text" placeholder="Ví dụ: github.com, linkedin.com, all4vn.id.vn" />
+                    <p class="ui-hint">Khi truy cập các trang web này, hồ sơ sẽ tự động nổi lên đầu danh sách gợi ý.</p>
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-username" class="ui-label">Tên người dùng</label>
+                    <input id="pf-username" data-field="username" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-email" class="ui-label">Email</label>
+                    <input id="pf-email" data-field="email" class="ui-input" type="email" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-password" class="ui-label">Mật khẩu lưu sẵn</label>
+                    <div class="ui-input-wrap">
+                      <input id="pf-password" data-field="password" class="ui-input has-pwd-toggle" type="password" />
+                      <button id="btn-toggle-pwd" type="button" class="ui-pwd-eye"></button>
+                    </div>
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-fullName" class="ui-label">Họ và tên</label>
+                    <input id="pf-fullName" data-field="fullName" class="ui-input" type="text" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="editor-section">
+                <h3 class="section-sub-heading">Liên hệ, Địa chỉ 3 cấp &amp; Định danh</h3>
+                <div class="form-two-col">
+                  <div class="ui-field">
+                    <label for="pf-phone" class="ui-label">Số điện thoại</label>
+                    <input id="pf-phone" data-field="phone" class="ui-input" type="tel" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-birthDate" class="ui-label">Ngày sinh</label>
+                    <input id="pf-birthDate" data-field="birthDate" class="ui-input" type="text" placeholder="dd/mm/yyyy" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-company" class="ui-label">Công ty / Tổ chức</label>
+                    <input id="pf-company" data-field="company" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-jobTitle" class="ui-label">Chức danh / Nghề nghiệp</label>
+                    <input id="pf-jobTitle" data-field="jobTitle" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-taxId" class="ui-label">Mã số thuế (MST)</label>
+                    <input id="pf-taxId" data-field="taxId" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-identityId" class="ui-label">Số CCCD / Định danh</label>
+                    <input id="pf-identityId" data-field="identityId" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field field-span-2">
+                    <label for="pf-address" class="ui-label">Số nhà, tên đường</label>
+                    <input id="pf-address" data-field="address" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-ward" class="ui-label">Phường / Xã</label>
+                    <input id="pf-ward" data-field="ward" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-district" class="ui-label">Quận / Huyện</label>
+                    <input id="pf-district" data-field="district" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-city" class="ui-label">Tỉnh / Thành phố</label>
+                    <input id="pf-city" data-field="city" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field">
+                    <label for="pf-postalCode" class="ui-label">Mã bưu chính</label>
+                    <input id="pf-postalCode" data-field="postalCode" class="ui-input" type="text" />
+                  </div>
+                  <div class="ui-field field-span-2">
+                    <label for="pf-website" class="ui-label">Trang web cá nhân</label>
+                    <input id="pf-website" data-field="website" class="ui-input" type="url" />
+                  </div>
+                  <div class="ui-field field-span-2">
+                    <label for="pf-bio" class="ui-label">Giới thiệu ngắn / Ghi chú giao hàng mặc định</label>
+                    <textarea id="pf-bio" data-field="bio" class="ui-textarea" placeholder="Ví dụ: Giao giờ hành chính, gọi trước khi đến"></textarea>
+                  </div>
+                </div>
+              </div>
+
+              <div class="editor-section">
+                <div class="band-head-row">
+                  <div>
+                    <h3 class="section-sub-heading">Trường tùy chỉnh</h3>
+                    <p class="band-sub">Khớp các ô đặc thù như Mã sinh viên, Mã số thuế hoặc link GitHub theo từ khóa nhãn.</p>
+                  </div>
+                  <button id="btn-add-custom-field" type="button" class="ui-btn ui-btn-outline">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                    <span>Thêm trường</span>
+                  </button>
+                </div>
+                <div id="custom-fields-list" class="custom-fields-list"></div>
+              </div>
+
+              <footer class="editor-footer">
+                <span id="profile-save-status" class="status-text">Đã đồng bộ cục bộ</span>
+                <button id="btn-save-profile" type="button" class="ui-btn ui-btn-primary">Lưu thay đổi</button>
+              </footer>
+            </div>
+          </section>
+
+          <!-- ==================== MÀN 3: DỮ LIỆU MẪU VÀ HÀNH VI ==================== -->
+          <section id="panel-samples" class="view-panel single-pane" data-panel="samples" data-afb-ignore="true" hidden>
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Sinh dữ liệu mẫu và Email Alias</h2>
+                <div class="settings-list">
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-base-email" class="ui-label">Email gốc tạo alias</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <input id="cfg-base-email" class="ui-input" type="email" />
+                      <p id="cfg-alias-preview" class="ui-hint">Ví dụ trên all4vn.id.vn: taubaycu+all4vn@gmail.com</p>
+                    </div>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-pwd-len-input" class="ui-label">Độ dài mật khẩu mạnh</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <div id="cfg-pwd-qty-mount"></div>
+                      <p class="ui-hint">Từ 8 tới 24 ký tự, đồng bộ tự động vào cả hai ô mật khẩu.</p>
+                    </div>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-locale-trigger" class="ui-label">Khu vực FakeXYZ &amp; ZIP</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <div id="cfg-locale-mount" class="select-w-sm"></div>
+                      <p class="ui-hint">Sinh địa chỉ, SĐT và mã bưu chính đúng chuẩn từng quốc gia (gồm bang miễn thuế US).</p>
+                    </div>
+                  </div>
+
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-payment-sandbox" class="toggle-title">Bật điền thẻ kiểm thử (Sandbox / FakeXYZ)</p>
+                      <p class="toggle-desc">Hiển thị thẻ test chuẩn Luhn (Visa 4242, Mastercard 5555, Amex 15 số) khi nhấn vào ô thẻ thanh toán. Mã PIN ngân hàng vẫn luôn bị chặn.</p>
+                    </div>
+                    <button id="cfg-payment-sandbox" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-payment-sandbox" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-card-brand-trigger" class="ui-label">Mạng thẻ kiểm thử mặc định</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <div id="cfg-card-brand-mount" class="select-w-sm"></div>
+                    </div>
+                  </div>
+
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-symbols" class="toggle-title">Bao gồm ký tự đặc biệt</p>
+                      <p class="toggle-desc">Dùng nhóm ký tự an toàn !@#$%&amp;*? để tương thích hầu hết biểu mẫu.</p>
+                    </div>
+                    <button id="cfg-symbols" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-symbols" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-copy-pwd" class="toggle-title">Tự sao chép mật khẩu vừa sinh</p>
+                      <p class="toggle-desc">Lưu nhanh mật khẩu ngẫu nhiên vào bộ nhớ tạm ngay sau khi điền.</p>
+                    </div>
+                    <button id="cfg-copy-pwd" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-copy-pwd" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <div class="band-head-row">
+                  <h2 class="band-title">Xem trước danh tính mẫu</h2>
+                  <button id="btn-reroll-preview" type="button" class="ui-btn ui-btn-outline">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                      <path d="M3 3v5h5" />
+                    </svg>
+                    <span>Tạo mẫu khác</span>
+                  </button>
+                </div>
+                <div id="sample-preview-card" class="sample-preview-grid"></div>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Hành vi menu gợi ý</h2>
+                <div class="settings-list">
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-auto-popup" class="toggle-title">Tự mở gợi ý khi nhấn vào ô nhập</p>
+                      <p class="toggle-desc">Tắt đi nếu bạn chỉ muốn mở menu khi bấm vào nút biểu tượng trong ô.</p>
+                    </div>
+                    <button id="cfg-auto-popup" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-auto-popup" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-inline-icon" class="toggle-title">Hiện nút biểu tượng nhỏ bên phải ô</p>
+                      <p class="toggle-desc">Cho phép gọi lại menu gợi ý sau khi vừa đóng bằng phím Esc.</p>
+                    </div>
+                    <button id="cfg-inline-icon" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-inline-icon" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-fill-mode-trigger" class="ui-label">Hành động mặc định</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <div id="cfg-fill-mode-mount" class="select-w-sm"></div>
+                      <p id="settings-save-status" class="ui-hint">Thay đổi được áp dụng ngay lập tức.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== MÀN 4: NGOẠI LỆ VÀ SAO LƯU ==================== -->
+          <section id="panel-domains" class="view-panel single-pane" data-panel="domains" data-afb-ignore="true" hidden>
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Chế độ hiển thị</h2>
+                <div class="appearance-row">
+                  <div class="settings-toggle-copy">
+                    <p class="toggle-title">Giao diện màu</p>
+                    <p class="toggle-desc">Mặc định Sáng chuẩn Credor, hỗ trợ chuyển Tối hoặc đồng bộ theo hệ điều hành.</p>
+                  </div>
+                  <div class="ui-segmented" role="radiogroup" aria-label="Chọn giao diện màu">
+                    <button type="button" class="ui-seg-item theme-btn" data-theme-choice="light" role="radio" aria-checked="true">
+                      Sáng
+                    </button>
+                    <button type="button" class="ui-seg-item theme-btn" data-theme-choice="dark" role="radio" aria-checked="false">
+                      Tối
+                    </button>
+                    <button type="button" class="ui-seg-item theme-btn" data-theme-choice="system" role="radio" aria-checked="false">
+                      Hệ thống
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Trang web tắt tự động gợi ý</h2>
+                <div class="domain-add-bar">
+                  <div class="ui-field domain-input-field">
+                    <label for="domain-input" class="sr-only">Nhập tên miền cần loại trừ</label>
+                    <input id="domain-input" class="ui-input" type="text" placeholder="Ví dụ: docs.google.com" />
+                  </div>
+                  <button id="btn-add-domain" type="button" class="ui-btn ui-btn-outline">Thêm tên miền</button>
+                </div>
+                <div id="disabled-domains-list" class="domain-list"></div>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Sao lưu cục bộ &amp; Cài vào trình duyệt</h2>
+                <p class="band-sub">
+                  Toàn bộ hồ sơ lưu trực tiếp trong bộ nhớ trình duyệt. Xuất tệp JSON để sao lưu hoặc chuyển sang máy khác.
+                </p>
+                <div class="backup-actions">
+                  <button id="btn-export-json" type="button" class="ui-btn ui-btn-primary">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" x2="12" y1="15" y2="3" />
+                    </svg>
+                    <span>Xuất tệp JSON</span>
+                  </button>
+                  <button id="btn-import-json" type="button" class="ui-btn ui-btn-outline">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="17 8 12 3 7 8" />
+                      <line x1="12" x2="12" y1="3" y2="15" />
+                    </svg>
+                    <span>Nhập từ tệp JSON</span>
+                  </button>
+                </div>
+                <p id="backup-status" class="ui-hint"></p>
+
+                <div id="install-guide-box" class="install-flat-box">
+                  <h3 class="section-sub-heading">Cài đặt Extension trên Chrome / Edge / Brave</h3>
+                  <ol class="install-steps">
+                    <li>Mở <code>chrome://extensions</code> hoặc <code>edge://extensions</code> và bật <strong>Developer mode</strong>.</li>
+                    <li>Chọn <strong>Load unpacked</strong> trỏ vào thư mục <code>dist</code> của dự án (hoặc bấm <strong>Reload ↻</strong> nếu đã cài).</li>
+                    <li>Dùng phím tắt <code>Alt+Shift+F</code> bất cứ lúc nào để mở nhanh gợi ý điền trên mọi website.</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Vùng nguy hiểm</h2>
+                <div class="danger-zone-row">
+                  <div class="danger-zone-copy">
+                    <p class="toggle-title">Khôi phục cấu hình ban đầu</p>
+                    <p class="toggle-desc">Xoá toàn bộ hồ sơ đã chỉnh sửa, trường tùy chỉnh và đưa về bộ hồ sơ mẫu mặc định.</p>
+                  </div>
+                  <button id="btn-reset-all" type="button" class="ui-btn ui-btn-danger">Khôi phục mặc định</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+
+      <!-- Thanh điều hướng đáy 4 mục cho màn dưới 1024px -->
+      <nav class="mobile-tabbar" aria-label="Điều hướng di động" data-afb-ignore="true">
+        <button type="button" class="mobile-tab-item" data-tab="playground" aria-current="page">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>Thử nghiệm</span>
+        </button>
+
+        <button type="button" class="mobile-tab-item" data-tab="profiles">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="5" width="20" height="14" rx="2" />
+            <path d="M2 10h20" />
+          </svg>
+          <span>Hồ sơ</span>
+        </button>
+
+        <button type="button" class="mobile-tab-item" data-tab="samples">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m16 3 4 4-4 4" />
+            <path d="M20 7H4" />
+            <path d="m8 21-4-4 4-4" />
+            <path d="M4 17h16" />
+          </svg>
+          <span>Dữ liệu mẫu</span>
+        </button>
+
+        <button type="button" class="mobile-tab-item" data-tab="domains">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+            <path d="m9 12 2 2 4-4" />
+          </svg>
+          <span>Cài đặt</span>
+        </button>
+      </nav>
+    </div>
+
+    <script type="module" src="./options.js"></script>
+    <!-- Nạp trực tiếp content.js chuẩn sản phẩm để Phòng thử nghiệm hoạt động y hệt website thực -->
+    <script src="./content.js" defer></script>
+  </body>
+</html>

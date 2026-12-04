@@ -1,0 +1,266 @@
+import { removeVietnameseDiacritics } from '../shared/generator.js';
+import { formatCardNumberDisplay } from '../shared/paymentGenerator.js';
+import type { CardBrand, FillableElement } from '../shared/types.js';
+
+export interface DateFormatHints {
+  type?: string;
+  placeholder?: string;
+  dateFormat?: string;
+}
+
+export interface PhoneFormatHints {
+  placeholder?: string;
+  maxLength?: number;
+}
+
+interface ParsedDate {
+  year: string;
+  month: string;
+  day: string;
+}
+
+/**
+ * Tách chuỗi ngày sinh linh hoạt từ các định dạng phổ biến (DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD).
+ */
+export function parseBirthDateParts(raw: string): ParsedDate | null {
+  const clean = raw.trim();
+  if (!clean) return null;
+
+  const isoMatch = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(clean);
+  if (isoMatch) {
+    return {
+      year: isoMatch[1],
+      month: isoMatch[2].padStart(2, '0'),
+      day: isoMatch[3].padStart(2, '0'),
+    };
+  }
+
+  const dmyMatch = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(clean);
+  if (dmyMatch) {
+    return {
+      day: dmyMatch[1].padStart(2, '0'),
+      month: dmyMatch[2].padStart(2, '0'),
+      year: dmyMatch[3],
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Tự động chuyển đổi định dạng ngày sinh cho khớp tuyệt đối với yêu cầu của từng ô nhập:
+ * - <input type="date"> hoặc ô gợi ý yyyy-mm-dd -> YYYY-MM-DD (tránh bị trình duyệt bỏ trắng giá trị).
+ * - Ô gợi ý mm/dd/yyyy -> MM/DD/YYYY.
+ * - Mặc định ô text tại Việt Nam -> DD/MM/YYYY.
+ */
+export function formatBirthDateForConstraints(rawDate: string, hints: DateFormatHints): string {
+  const parts = parseBirthDateParts(rawDate);
+  if (!parts) return rawDate.trim();
+
+  const type = (hints.type ?? '').toLowerCase();
+  const fmt = (hints.dateFormat ?? '').toLowerCase();
+  const ph = (hints.placeholder ?? '').toLowerCase();
+
+  if (type === 'date' || fmt === 'iso' || /yyyy[-/.]mm[-/.]dd/.test(ph)) {
+    return `${parts.year}-${parts.month}-${parts.day}`;
+  }
+
+  if (/mm[-/.]dd[-/.]yyyy/.test(ph)) {
+    return `${parts.month}/${parts.day}/${parts.year}`;
+  }
+
+  if (/dd-mm-yyyy/.test(ph)) {
+    return `${parts.day}-${parts.month}-${parts.year}`;
+  }
+
+  return `${parts.day}/${parts.month}/${parts.year}`;
+}
+
+export function formatBirthDateForElement(rawDate: string, el: FillableElement): string {
+  const type = 'type' in el && typeof el.type === 'string' ? el.type : '';
+  const placeholder = 'placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '';
+  const dateFormat =
+    'dataset' in el && el.dataset && typeof el.dataset.dateFormat === 'string'
+      ? el.dataset.dateFormat
+      : '';
+  return formatBirthDateForConstraints(rawDate, { type, placeholder, dateFormat });
+}
+
+/**
+ * Chuyển đổi số điện thoại Việt Nam linh hoạt giữa dạng nội địa (09xxxxxxxx) và quốc tế (+849xxxxxxxx)
+ * tùy theo placeholder và giới hạn maxLength của ô nhập.
+ */
+export function formatPhoneForConstraints(rawPhone: string, hints: PhoneFormatHints): string {
+  const trimmed = rawPhone.trim();
+  if (!trimmed) return '';
+
+  const compact = trimmed.replace(/[\s.-]+/g, '');
+  const ph = (hints.placeholder ?? '').trim();
+  const maxLength = typeof hints.maxLength === 'number' ? hints.maxLength : -1;
+
+  const isVnLocal = /^0\d{9}$/.test(compact);
+  const isVnIntlPlus = /^\+84\d{9}$/.test(compact);
+  const isVnIntlNoPlus = /^84\d{9}$/.test(compact);
+
+  if (maxLength > 0 && maxLength <= 10) {
+    if (isVnIntlPlus) return `0${compact.slice(3)}`;
+    if (isVnIntlNoPlus) return `0${compact.slice(2)}`;
+    return compact.slice(0, maxLength);
+  }
+
+  const wantsIntlPlus = /\+84/.test(ph);
+  if (wantsIntlPlus) {
+    if (isVnLocal) return `+84${compact.slice(1)}`;
+    if (isVnIntlNoPlus) return `+${compact}`;
+    return compact;
+  }
+
+  const wantsLocalZero = /^0\d/.test(ph);
+  if (wantsLocalZero) {
+    if (isVnIntlPlus) return `0${compact.slice(3)}`;
+    if (isVnIntlNoPlus) return `0${compact.slice(2)}`;
+  }
+
+  return compact;
+}
+
+export function formatPhoneForElement(rawPhone: string, el: FillableElement): string {
+  const placeholder = 'placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '';
+  const maxLength = 'maxLength' in el && typeof el.maxLength === 'number' ? el.maxLength : -1;
+  return formatPhoneForConstraints(rawPhone, { placeholder, maxLength });
+}
+
+/**
+ * Chuẩn hóa tên đơn vị hành chính Việt Nam để khớp mượt giữa các biểu mẫu:
+ * "79 - Thành phố Hồ Chí Minh" / "TP. Hồ Chí Minh" / "TP HCM" -> "ho chi minh"
+ * "Quận 1" / "Q. 1" -> "1"
+ * "Phường Bến Nghé" / "P. Bến Nghé" -> "ben nghe"
+ */
+export function normalizeAdministrativeName(raw: string): string {
+  let clean = removeVietnameseDiacritics(raw)
+    .toLowerCase()
+    .replace(/^\d+\s*[-.:]\s*/, '')
+    .replace(/[.,()/_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Loại bỏ tiền tố cấp hành chính lặp (ví dụ "tp thanh pho ...")
+  clean = clean
+    .replace(/^(?:thanh pho|tp|tinh|quan|q|huyen|h|thi xa|tx|phuong|p|xa|thi tran|tt)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (clean === 'hcm' || clean === 'tphcm' || clean === 'ho chi minh city') {
+    return 'ho chi minh';
+  }
+  if (clean === 'hn' || clean === 'hanoi') {
+    return 'ha noi';
+  }
+  if (clean === 'dn' || clean === 'danang') {
+    return 'da nang';
+  }
+  return clean;
+}
+
+/**
+ * So khớp tùy chọn <select> hoặc Custom Select theo tên hành chính chuẩn hóa,
+ * bảo đảm số quận ngắn ("1") không khớp nhầm sang "10" hay "11".
+ */
+export function matchesAdministrativeOption(optionCandidate: string, targetValue: string): boolean {
+  const optNorm = normalizeAdministrativeName(optionCandidate);
+  const targetNorm = normalizeAdministrativeName(targetValue);
+  if (!optNorm || !targetNorm) return false;
+  if (optNorm === targetNorm) return true;
+
+  // Nếu tên chuẩn hóa chỉ là số ngắn (ví dụ Quận "1", "3"), bắt buộc khớp chính xác để tránh "1" khớp "10"
+  if (/^\d+$/.test(targetNorm) || /^\d+$/.test(optNorm)) {
+    return optNorm === targetNorm;
+  }
+
+  return optNorm.includes(targetNorm) || targetNorm.includes(optNorm);
+}
+
+/**
+ * Định dạng số thẻ thanh toán kiểm thử khớp với giới hạn maxLength của từng ô input:
+ * - Nếu ô giới hạn cứng 15 hoặc 16 ký tự (không nhận khoảng trắng): trả dãy số liền mạch.
+ * - Ngược lại: tách nhóm 4-4-4-4 (hoặc 4-6-5 cho Amex 15 số) chuẩn cổng thanh toán.
+ */
+export function formatCardNumberForConstraints(
+  rawDigits: string,
+  brand: CardBrand,
+  hints: { maxLength?: number; placeholder?: string },
+): string {
+  const digits = rawDigits.replace(/\D/g, '');
+  const maxLength = typeof hints.maxLength === 'number' ? hints.maxLength : -1;
+  if (maxLength > 0 && maxLength <= digits.length) {
+    return digits.slice(0, maxLength);
+  }
+  return formatCardNumberDisplay(digits, brand);
+}
+
+export function formatCardNumberForElement(
+  rawDigits: string,
+  brand: CardBrand,
+  el: FillableElement,
+): string {
+  const maxLength = 'maxLength' in el && typeof el.maxLength === 'number' ? el.maxLength : -1;
+  const placeholder = 'placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '';
+  return formatCardNumberForConstraints(rawDigits, brand, { maxLength, placeholder });
+}
+
+/**
+ * Định dạng ngày hết hạn thẻ linh hoạt theo placeholder/maxLength:
+ * - maxLength === 4 -> MMYY (0829)
+ * - placeholder chứa YYYY hoặc maxLength === 7 -> MM/YYYY (08/2029)
+ * - Mặc định -> MM/YY (08/29)
+ */
+export function formatCardExpiryForConstraints(
+  month: string,
+  yearShort: string,
+  yearFull: string,
+  hints: { maxLength?: number; placeholder?: string },
+): string {
+  const maxLength = typeof hints.maxLength === 'number' ? hints.maxLength : -1;
+  const ph = (hints.placeholder ?? '').toLowerCase();
+  if (maxLength === 4) {
+    return `${month}${yearShort}`;
+  }
+  if (/yyyy/.test(ph) || maxLength === 7) {
+    return `${month}/${yearFull}`;
+  }
+  return `${month}/${yearShort}`;
+}
+
+export function formatCardExpiryForElement(
+  month: string,
+  yearShort: string,
+  yearFull: string,
+  el: FillableElement,
+): string {
+  const maxLength = 'maxLength' in el && typeof el.maxLength === 'number' ? el.maxLength : -1;
+  const placeholder = 'placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '';
+  return formatCardExpiryForConstraints(month, yearShort, yearFull, { maxLength, placeholder });
+}
+
+export function formatCardYearForConstraints(
+  yearShort: string,
+  yearFull: string,
+  hints: { maxLength?: number; placeholder?: string },
+): string {
+  const maxLength = typeof hints.maxLength === 'number' ? hints.maxLength : -1;
+  const ph = (hints.placeholder ?? '').toLowerCase();
+  if (maxLength === 2 || (ph.includes('yy') && !ph.includes('yyyy'))) {
+    return yearShort;
+  }
+  return yearFull;
+}
+
+export function formatCardYearForElement(
+  yearShort: string,
+  yearFull: string,
+  el: FillableElement,
+): string {
+  const maxLength = 'maxLength' in el && typeof el.maxLength === 'number' ? el.maxLength : -1;
+  const placeholder = 'placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '';
+  return formatCardYearForConstraints(yearShort, yearFull, { maxLength, placeholder });
+}

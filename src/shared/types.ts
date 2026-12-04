@@ -1,0 +1,193 @@
+/**
+ * Các loại trường dữ liệu chuẩn mà bộ nhận diện có thể ánh xạ trực tiếp từ hồ sơ người dùng.
+ */
+export type CardBrand = 'visa' | 'mastercard' | 'amex' | 'jcb';
+
+export type SampleLocale = 'vi' | 'us' | 'uk' | 'jp' | 'en';
+
+export type StandardFieldKind =
+  | 'username'
+  | 'email'
+  | 'password'
+  | 'fullName'
+  | 'firstName'
+  | 'lastName'
+  | 'phone'
+  | 'birthDate'
+  | 'company'
+  | 'jobTitle'
+  | 'taxId'
+  | 'identityId'
+  | 'address'
+  | 'district'
+  | 'ward'
+  | 'city'
+  | 'country'
+  | 'postalCode'
+  | 'website'
+  | 'bio';
+
+export type PaymentFieldKind =
+  | 'cardNumber'
+  | 'cardHolder'
+  | 'cardExpiry'
+  | 'cardExpiryMonth'
+  | 'cardExpiryYear'
+  | 'cardCvc';
+
+/**
+ * Bao gồm thêm:
+ * - currentPassword: mật khẩu hiện tại trong form Đổi mật khẩu (tách biệt với mật khẩu mới).
+ * - confirmPassword: tự đồng bộ khớp với ô password trong cùng biểu mẫu.
+ * - loginIdentifier: ô gộp kiểu "Email hoặc Số điện thoại / Tên đăng nhập".
+ * - PaymentFieldKind: các ô thẻ thanh toán kiểm thử (chỉ điền bằng thẻ Sandbox / FakeXYZ).
+ * - custom: khớp từ khóa do người dùng tự khai báo.
+ */
+export type FieldKind =
+  | StandardFieldKind
+  | PaymentFieldKind
+  | 'currentPassword'
+  | 'confirmPassword'
+  | 'loginIdentifier'
+  | 'custom';
+
+export interface SandboxPaymentCard {
+  brand: CardBrand;
+  label: string;
+  cardNumber: string;
+  formattedNumber: string;
+  cardHolder: string;
+  expiryMonth: string;
+  expiryYearShort: string;
+  expiryYearFull: string;
+  expiryFormatted: string;
+  cvc: string;
+}
+
+export type FillableElement =
+  | HTMLInputElement
+  | HTMLTextAreaElement
+  | HTMLSelectElement
+  | HTMLButtonElement;
+
+export interface CustomFieldRule {
+  id: string;
+  label: string;
+  keywords: string[];
+  value: string;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  subtitle: string;
+  isDefault: boolean;
+  preferredDomains?: string[];
+  fields: Partial<Record<StandardFieldKind, string>>;
+  customFields: CustomFieldRule[];
+  updatedAt: number;
+}
+
+export interface SampleSettings {
+  baseEmailForAlias: string;
+  passwordLength: number;
+  includeSymbols: boolean;
+  locale: SampleLocale;
+  autoCopyGeneratedPassword: boolean;
+  enablePaymentSandbox: boolean;
+  defaultCardBrand: CardBrand;
+}
+
+export interface ExtensionSettings {
+  enabled: boolean;
+  autoPopupOnFocus: boolean;
+  showInlineIcon: boolean;
+  fillModeDefault: 'form' | 'field';
+  disabledDomains: string[];
+  theme: 'system' | 'light' | 'dark';
+}
+
+export interface ExtensionState {
+  version: number;
+  profiles: Profile[];
+  sampleSettings: SampleSettings;
+  settings: ExtensionSettings;
+}
+
+export interface FieldSignals {
+  tagName: string;
+  type: string;
+  autocomplete: string;
+  name: string;
+  id: string;
+  placeholder: string;
+  ariaLabel: string;
+  labelText: string;
+  surroundingText: string;
+  role: string;
+  maxLength: number;
+  inputMode?: string;
+  pattern?: string;
+  isSplitOtpBox?: boolean;
+  hasPasswordSiblingBefore?: boolean;
+  hasNewPasswordInForm?: boolean;
+}
+
+export interface ClassificationResult {
+  kind: FieldKind | 'excluded' | 'unknown';
+  customFieldId?: string;
+  fallbackKind?: StandardFieldKind;
+  confidence: number;
+  reason: string;
+  labelText: string;
+}
+
+export interface DetectedField {
+  element: FillableElement;
+  kind: FieldKind;
+  customFieldId?: string;
+  fallbackKind?: StandardFieldKind;
+  labelText: string;
+  confidence: number;
+  reason: string;
+}
+
+export interface DetectedForm {
+  container: HTMLElement;
+  fields: DetectedField[];
+  activeField: DetectedField;
+}
+
+export interface SamplePersona {
+  id: string;
+  displayName: string;
+  fields: Record<StandardFieldKind, string>;
+  aliasEmail: string | null;
+  paymentCard: SandboxPaymentCard;
+}
+
+export interface FillAssignment {
+  field: DetectedField;
+  value: string;
+  maskedPreview: string;
+}
+
+export interface FillSnapshotItem {
+  element: FillableElement;
+  previousValue: string;
+}
+
+export type ExtensionMessage =
+  | { type: 'FILL_ACTIVE_FORM'; profileId?: string }
+  | { type: 'FILL_SAMPLE_FORM' }
+  | { type: 'FILL_PAYMENT_CARD'; brand?: CardBrand }
+  | { type: 'CAPTURE_ACTIVE_FORM'; profileName?: string }
+  | { type: 'TOGGLE_POPOVER' }
+  | { type: 'GET_PAGE_STATUS' }
+  | { type: 'OPEN_OPTIONS'; tab?: string };
+
+export interface PageStatusResponse {
+  hostname: string;
+  fillableCount: number;
+  isDisabledOnDomain: boolean;
+}

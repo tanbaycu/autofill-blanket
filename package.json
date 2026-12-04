@@ -1,0 +1,18 @@
+{
+  "name": "auto-fill-blanket",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tiện ích trình duyệt MV3 tự động nhận diện biểu mẫu và gợi ý điền thông tin cá nhân hóa hoặc dữ liệu mẫu theo phong cách Google Autofill.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/run-tests.mjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.287",
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.3"
+  }
+}

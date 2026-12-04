@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Auto-Fill Blanket</title>
+    <link rel="icon" type="image/png" href="./icons/icon-32.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <div class="popup-shell">
+      <header class="popup-brand-bar">
+        <h1 class="brand-wordmark">AUTO-FILL BLANKET</h1>
+        <button
+          id="global-enabled"
+          type="button"
+          role="switch"
+          aria-checked="true"
+          aria-label="Bật hoặc tắt tiện ích trên toàn trình duyệt"
+          class="ui-switch brand-switch"
+        >
+          <span class="ui-switch-thumb"></span>
+        </button>
+      </header>
+
+      <section class="popup-band site-band" aria-label="Trang web hiện tại">
+        <div class="site-meta">
+          <div class="site-host-row">
+            <span id="site-hostname" class="site-host">Đang kiểm tra trang</span>
+            <span id="site-badge" class="ui-badge ui-badge-success">Đang bật</span>
+          </div>
+          <span id="site-status" class="site-sub">Chờ kết nối với tab hiện tại</span>
+        </div>
+        <button
+          id="site-enabled"
+          type="button"
+          role="switch"
+          aria-checked="true"
+          aria-label="Tự động bật gợi ý trên trang này"
+          class="ui-switch"
+        >
+          <span class="ui-switch-thumb"></span>
+        </button>
+      </section>
+
+      <section class="popup-band profiles-band" aria-label="Hồ sơ mặc định">
+        <header class="section-head">
+          <h2 class="section-title">Hồ sơ đang dùng</h2>
+          <span id="profile-count" class="count-circle">0</span>
+        </header>
+        <div
+          id="profile-list"
+          class="profile-list"
+          role="radiogroup"
+          aria-label="Chọn hồ sơ mặc định"
+        ></div>
+      </section>
+
+      <footer class="popup-footer">
+        <div class="actions" aria-label="Thao tác nhanh">
+          <button id="btn-fill-default" type="button" class="ui-btn ui-btn-primary">
+            Điền biểu mẫu
+          </button>
+          <button id="btn-fill-sample" type="button" class="ui-btn ui-btn-outline">
+            FakeXYZ / Mẫu
+          </button>
+        </div>
+        <button id="btn-capture-form" type="button" class="ui-btn ui-btn-ghost footer-studio-btn">
+          <span>Lưu biểu mẫu đang nhập thành hồ sơ</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
+            <path d="M12 7v6M9 10h6" />
+          </svg>
+        </button>
+        <button id="btn-open-studio" type="button" class="ui-btn ui-btn-ghost footer-studio-btn">
+          <span>Mở Studio &amp; Phòng thử nghiệm</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 17 17 7" />
+            <path d="M7 7h10v10" />
+          </svg>
+        </button>
+      </footer>
+    </div>
+    <script type="module" src="./popup.js"></script>
+  </body>
+</html>
