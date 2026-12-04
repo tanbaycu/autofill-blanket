@@ -552,6 +552,191 @@ export const SHADOW_STYLES = /* css */ `
     height: 22px;
   }
 
+  /* ==================== CHẾ ĐỘ X-RAY SOI NHẬN DIỆN TRỰC TIẾP TRÊN TRANG ==================== */
+  .afb-xray-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 2147483646;
+  }
+
+  .afb-xray-layer[hidden] {
+    display: none;
+  }
+
+  .afb-xray-banner {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 10px 8px 14px;
+    border-radius: 10px;
+    background: #141414;
+    color: #ffffff;
+    border: 1px solid #2e2e2e;
+    box-shadow: var(--afb-shadow);
+    pointer-events: auto;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .afb-xray-banner-icon {
+    display: inline-flex;
+    align-items: center;
+    color: #d0e4f3;
+    flex-shrink: 0;
+  }
+
+  .afb-xray-banner-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .afb-xray-close-btn {
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid #3a3a3a;
+    border-radius: 6px;
+    background: #242424;
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 120ms ease;
+  }
+
+  .afb-xray-close-btn:hover {
+    background: #363636;
+  }
+
+  .afb-xray-box {
+    position: fixed;
+    pointer-events: none;
+    border-radius: 6px;
+    border: 1.5px solid #141414;
+    background: rgba(208, 228, 243, 0.14);
+  }
+
+  .afb-xray-box[data-tone="sandbox"] {
+    border-color: #1d4ed8;
+    background: rgba(208, 228, 243, 0.2);
+  }
+
+  .afb-xray-box[data-tone="blocked"] {
+    border-style: dashed;
+    border-color: #b42318;
+    background: rgba(251, 228, 230, 0.22);
+  }
+
+  .afb-xray-box[data-tone="unknown"] {
+    border-style: dashed;
+    border-color: #737373;
+    background: rgba(243, 243, 243, 0.16);
+  }
+
+  .afb-xray-tag {
+    position: fixed;
+    pointer-events: auto;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 5px;
+    border: 1px solid #141414;
+    background: #ddf5e5;
+    color: #141414;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 110ms ease, color 110ms ease;
+  }
+
+  .afb-xray-tag[data-tone="sandbox"] {
+    background: #d0e4f3;
+    border-color: #1d4ed8;
+    color: #141414;
+  }
+
+  .afb-xray-tag[data-tone="blocked"] {
+    background: #fbe4e6;
+    border-color: #b42318;
+    color: #7a271a;
+  }
+
+  .afb-xray-tag[data-tone="unknown"] {
+    background: #f3f3f3;
+    border-color: #737373;
+    color: #141414;
+  }
+
+  .afb-xray-tag:hover {
+    background: #141414;
+    color: #ffffff;
+  }
+
+  .afb-xray-bind-menu {
+    position: fixed;
+    width: 280px;
+    padding: 8px;
+    border-radius: 10px;
+    background: var(--afb-surface-overlay);
+    border: 1px solid var(--afb-border-strong);
+    box-shadow: var(--afb-shadow);
+    pointer-events: auto;
+    z-index: 2147483647;
+  }
+
+  .afb-xray-bind-menu[hidden] {
+    display: none;
+  }
+
+  .afb-xray-bind-head {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--afb-text);
+    margin-bottom: 8px;
+  }
+
+  .afb-xray-bind-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .afb-xray-bind-chip {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--afb-border-strong);
+    background: var(--afb-bg-subtle);
+    color: var(--afb-text);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+  }
+
+  .afb-xray-bind-chip:hover {
+    background: var(--afb-accent);
+    color: var(--afb-surface);
+    border-color: var(--afb-accent);
+  }
+
+  .afb-xray-bind-clear {
+    background: transparent;
+    border-style: dashed;
+    color: var(--afb-text-muted);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .afb-popover,
     .afb-trigger,

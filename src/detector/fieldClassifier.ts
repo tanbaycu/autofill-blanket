@@ -1,3 +1,4 @@
+import { removeVietnameseDiacritics } from '../shared/generator.js';
 import { normalizeDomain } from '../shared/storage.js';
 import type {
   ClassificationResult,
@@ -13,28 +14,88 @@ const FIELD_GROUP_SELECTOR =
   '.ant-form-item, .el-form-item, .mui-form-control, .MuiFormControl-root, .form-group, .form-field, .ui-field, [data-field-wrapper]';
 
 /**
+ * Kiểm tra phần tử có phải khung soạn thảo Rich Text (`contenteditable="true"`) độc lập không
+ * (phổ biến trên Gmail, Zalo Web, Notion, Jira, Tiptap, Lexical).
+ */
+export function isContentEditableBox(el: Element | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(el instanceof HTMLElement)) return false;
+  if (
+    (typeof HTMLInputElement !== 'undefined' && el instanceof HTMLInputElement) ||
+    (typeof HTMLTextAreaElement !== 'undefined' && el instanceof HTMLTextAreaElement) ||
+    (typeof HTMLSelectElement !== 'undefined' && el instanceof HTMLSelectElement) ||
+    (typeof HTMLButtonElement !== 'undefined' && el instanceof HTMLButtonElement)
+  ) {
+    return false;
+  }
+  const attr = el.getAttribute('contenteditable');
+  if (attr === 'false') return false;
+  return attr === 'true' || attr === '' || el.isContentEditable;
+}
+
+const COMBOBOX_PLACEHOLDER_RE =
+  /^(?:--+|—+|chon\b|lua chon\b|select\b|please select\b|choose\b)/i;
+
+/**
+ * Đọc giá trị văn bản thống nhất từ mọi loại ô nhập được hỗ trợ
+ * (`input`, `textarea`, `select`, Custom Combobox `[role="combobox"]`, và `contenteditable`).
+ */
+export function readElementValue(el: FillableElement): string {
+  const isNativeInput = typeof HTMLInputElement !== 'undefined' && el instanceof HTMLInputElement;
+  const isNativeTextarea =
+    typeof HTMLTextAreaElement !== 'undefined' && el instanceof HTMLTextAreaElement;
+  const isNativeSelect = typeof HTMLSelectElement !== 'undefined' && el instanceof HTMLSelectElement;
+
+  if (
+    !isNativeInput &&
+    typeof el.getAttribute === 'function' &&
+    el.getAttribute('role') === 'combobox'
+  ) {
+    if ('dataset' in el && el.dataset && typeof el.dataset.value === 'string') {
+      return el.dataset.value;
+    }
+    const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!text || COMBOBOX_PLACEHOLDER_RE.test(removeVietnameseDiacritics(text))) {
+      return '';
+    }
+    return text;
+  }
+  if (typeof HTMLButtonElement !== 'undefined' && el instanceof HTMLButtonElement) {
+    return el.dataset.value ?? '';
+  }
+  if (isNativeInput || isNativeTextarea || isNativeSelect) {
+    return el.value ?? '';
+  }
+  if (typeof (el as { value?: unknown }).value === 'string') {
+    return (el as unknown as { value: string }).value;
+  }
+  return (el.textContent ?? '').trim();
+}
+
+/**
  * Kiểm tra phần tử có đang hiển thị thực tế và cho phép tương tác nhập liệu hay không.
  * Loại bỏ các ô honeypot chống bot (ẩn ngoài màn hình, aria-hidden, inert) hoặc input đang ẩn trong tab khác.
  */
 export function isElementFillable(el: Element | null): el is FillableElement {
   if (!el) return false;
 
+  const isNativeInput = typeof HTMLInputElement !== 'undefined' && el instanceof HTMLInputElement;
+  const isNativeTextarea =
+    typeof HTMLTextAreaElement !== 'undefined' && el instanceof HTMLTextAreaElement;
+  const isNativeSelect = typeof HTMLSelectElement !== 'undefined' && el instanceof HTMLSelectElement;
   const isCustomCombobox =
-    el instanceof HTMLButtonElement &&
-    el.getAttribute('role') === 'combobox' &&
-    Boolean(el.dataset.afbField);
+    typeof HTMLElement !== 'undefined' &&
+    el instanceof HTMLElement &&
+    !isNativeInput &&
+    el.getAttribute('role') === 'combobox';
 
-  if (
-    !(el instanceof HTMLInputElement) &&
-    !(el instanceof HTMLTextAreaElement) &&
-    !(el instanceof HTMLSelectElement) &&
-    !isCustomCombobox
-  ) {
+  const isEditableRich = isContentEditableBox(el);
+
+  if (!isNativeInput && !isNativeTextarea && !isNativeSelect && !isCustomCombobox && !isEditableRich) {
     return false;
   }
 
-  if (el.disabled) return false;
-  if ('readOnly' in el && el.readOnly) return false;
+  if ('disabled' in el && Boolean((el as HTMLInputElement).disabled)) return false;
+  if ('readOnly' in el && Boolean((el as HTMLInputElement).readOnly)) return false;
   if (el.closest('[aria-hidden="true"], [inert]')) return false;
 
   if (el instanceof HTMLInputElement) {
@@ -90,10 +151,10 @@ function getElementLabelCandidate(node: Element | null, requireLabelTag = false)
  * 4) Leo tối đa 3 tầng wrapper cha chỉ bọc duy nhất 1 input (AntD affix-wrapper, MUI input-base).
  * 5) Tìm nhãn trong nhóm trường cha chuẩn UI kit (.ant-form-item, .el-form-item, .form-group, .ui-field).
  */
-function findAssociatedLabelText(el: FillableElement): string {
+function findAssociatedLabelText(el: FillableElement, shadowDepth = 0): string {
   const rootNode = el.getRootNode();
-  const queryRoot: Document | ShadowRoot =
-    rootNode instanceof ShadowRoot ? rootNode : el.ownerDocument;
+  const isShadow = typeof ShadowRoot !== 'undefined' && rootNode instanceof ShadowRoot;
+  const queryRoot: Document | ShadowRoot = isShadow ? rootNode : el.ownerDocument;
 
   const labelledBy = el.getAttribute('aria-labelledby');
   if (labelledBy) {
@@ -153,10 +214,21 @@ function findAssociatedLabelText(el: FillableElement): string {
 
   // Tầng cuối: tìm <label> đầu tiên bên trong field group cha chuẩn UI kit nếu nhóm chỉ chứa 1 ô
   const groupContainer = el.closest<HTMLElement>(FIELD_GROUP_SELECTOR);
-  if (groupContainer && groupContainer.querySelectorAll('input, textarea, select').length === 1) {
+  if (groupContainer && groupContainer.querySelectorAll('input, textarea, select').length <= 1) {
     const labelInGroup = groupContainer.querySelector('label');
     const text = getElementLabelCandidate(labelInGroup, true);
     if (text) return text;
+  }
+
+  // Xuyên qua ranh giới Open Shadow DOM (Shoelace, Lit, Material Web, Salesforce LWC, Custom Elements)
+  if (isShadow && shadowDepth < 3 && rootNode.host instanceof HTMLElement) {
+    const host = rootNode.host;
+    const hostAttr = cleanText(host.getAttribute('label') || host.getAttribute('aria-label'));
+    if (hostAttr && hostAttr.length <= MAX_LABEL_TEXT_LEN) {
+      return hostAttr;
+    }
+    const hostLightLabel = findAssociatedLabelText(host, shadowDepth + 1);
+    if (hostLightLabel) return hostLightLabel;
   }
 
   return '';
@@ -206,10 +278,21 @@ export function extractElementSignals(
   hasPasswordSiblingBefore = false,
   hasNewPasswordInForm = false,
 ): FieldSignals {
-  const tagName = el.tagName.toLowerCase();
-  const type = el instanceof HTMLInputElement ? el.type || 'text' : tagName;
-  const placeholder = 'placeholder' in el ? el.placeholder || '' : '';
-  const maxLength = 'maxLength' in el ? el.maxLength : -1;
+  const isRich = isContentEditableBox(el);
+  const tagName = isRich ? 'textarea' : el.tagName.toLowerCase();
+  const type = isRich
+    ? 'contenteditable'
+    : el instanceof HTMLInputElement
+      ? el.type || 'text'
+      : tagName;
+  const placeholder =
+    'placeholder' in el && typeof (el as HTMLInputElement).placeholder === 'string'
+      ? (el as HTMLInputElement).placeholder || ''
+      : el.getAttribute('placeholder') || el.dataset?.placeholder || '';
+  const maxLength =
+    'maxLength' in el && typeof (el as HTMLInputElement).maxLength === 'number'
+      ? (el as HTMLInputElement).maxLength
+      : -1;
 
   return {
     tagName,
@@ -236,31 +319,44 @@ export function extractElementSignals(
  * Ưu tiên thuộc tính ngữ nghĩa ổn định (`id` -> `name` -> `data-afb-field` -> `placeholder` -> vị trí cục bộ).
  */
 export function computeElementSelectorKey(el: FillableElement): string {
-  const tag = el.tagName.toLowerCase();
-  const id = (el.id ?? '').trim();
-  if (id && !/^\d+$/.test(id)) {
-    return `${tag}#${id}`;
+  const buildLocalKey = (target: Element): string => {
+    const tag = target.tagName.toLowerCase();
+    const id = (target.id ?? '').trim();
+    if (id && !/^\d+$/.test(id)) {
+      return `${tag}#${id}`;
+    }
+    const name = (target.getAttribute('name') ?? '').trim();
+    if (name) {
+      return `${tag}[name="${name}"]`;
+    }
+    const afbField = (target as HTMLElement).dataset?.afbField?.trim();
+    if (afbField) {
+      return `${tag}[data-afb-field="${afbField}"]`;
+    }
+    const placeholder = (
+      'placeholder' in target && typeof (target as HTMLInputElement).placeholder === 'string'
+        ? (target as HTMLInputElement).placeholder
+        : ''
+    ).trim();
+    if (placeholder) {
+      return `${tag}[placeholder="${placeholder.slice(0, 48)}"]`;
+    }
+    const aria = (target.getAttribute('aria-label') ?? '').trim();
+    if (aria) {
+      return `${tag}[aria-label="${aria.slice(0, 48)}"]`;
+    }
+    const parent = target.parentElement;
+    const siblings = parent ? Array.from(parent.querySelectorAll(tag)) : [];
+    const idx = siblings.indexOf(target);
+    return `${tag}:nth(${idx >= 0 ? idx : 0})`;
+  };
+
+  const localKey = buildLocalKey(el);
+  const rootNode = typeof el.getRootNode === 'function' ? el.getRootNode() : null;
+  if (typeof ShadowRoot !== 'undefined' && rootNode instanceof ShadowRoot && rootNode.host) {
+    return `${buildLocalKey(rootNode.host)}>>${localKey}`;
   }
-  const name = (el.getAttribute('name') ?? '').trim();
-  if (name) {
-    return `${tag}[name="${name}"]`;
-  }
-  const afbField = el.dataset?.afbField?.trim();
-  if (afbField) {
-    return `${tag}[data-afb-field="${afbField}"]`;
-  }
-  const placeholder = ('placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '').trim();
-  if (placeholder) {
-    return `${tag}[placeholder="${placeholder.slice(0, 48)}"]`;
-  }
-  const aria = (el.getAttribute('aria-label') ?? '').trim();
-  if (aria) {
-    return `${tag}[aria-label="${aria.slice(0, 48)}"]`;
-  }
-  const parent = el.parentElement;
-  const siblings = parent ? Array.from(parent.querySelectorAll(tag)) : [];
-  const idx = siblings.indexOf(el);
-  return `${tag}:nth(${idx >= 0 ? idx : 0})`;
+  return localKey;
 }
 
 export function matchSiteFieldBinding(

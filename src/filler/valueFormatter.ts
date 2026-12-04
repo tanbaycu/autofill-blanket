@@ -115,6 +115,46 @@ export function formatPhoneForConstraints(rawPhone: string, hints: PhoneFormatHi
     return compact;
   }
 
+  // Hỗ trợ tự định dạng theo mặt nạ (Input Mask) hiển thị trên placeholder
+  const digitsOnly = compact.replace(/\D/g, '');
+  const vnLocalDigits = isVnIntlPlus
+    ? `0${compact.slice(3)}`
+    : isVnIntlNoPlus
+      ? `0${compact.slice(2)}`
+      : isVnLocal
+        ? compact
+        : '';
+
+  // Mặt nạ Mỹ: (503) 555-0192 hoặc (xxx) xxx-xxxx
+  if (/\([\dx]{3}\)\s*[\dx]{3}[-.\s][\dx]{4}/i.test(ph)) {
+    const us10 =
+      digitsOnly.length === 11 && digitsOnly.startsWith('1')
+        ? digitsOnly.slice(1)
+        : digitsOnly.length === 10
+          ? digitsOnly
+          : '';
+    if (us10 && (maxLength < 0 || maxLength >= 14)) {
+      return `(${us10.slice(0, 3)}) ${us10.slice(3, 6)}-${us10.slice(6, 10)}`;
+    }
+  }
+
+  // Mặt nạ Việt Nam 4-3-3: 0912 345 678 / 0912.345.678 / 0912-345-678
+  const vn433Match = /^0[\dx]{3}([\s.-])[\dx]{3}\1[\dx]{3}$/i.exec(ph);
+  if (vn433Match && vnLocalDigits && (maxLength < 0 || maxLength >= 12)) {
+    const sep = vn433Match[1];
+    return `${vnLocalDigits.slice(0, 4)}${sep}${vnLocalDigits.slice(4, 7)}${sep}${vnLocalDigits.slice(7, 10)}`;
+  }
+
+  // Mặt nạ 3-3-4: 090-123-4567 hoặc 091 234 5678
+  const mask334Match = /^[\dx]{3}([\s-])[\dx]{3}\1[\dx]{4}$/i.exec(ph);
+  if (mask334Match) {
+    const d10 = vnLocalDigits || (digitsOnly.length === 10 ? digitsOnly : '');
+    if (d10 && (maxLength < 0 || maxLength >= 12)) {
+      const sep = mask334Match[1];
+      return `${d10.slice(0, 3)}${sep}${d10.slice(3, 6)}${sep}${d10.slice(6, 10)}`;
+    }
+  }
+
   const wantsLocalZero = /^0\d/.test(ph);
   if (wantsLocalZero) {
     if (isVnIntlPlus) return `0${compact.slice(3)}`;
@@ -128,6 +168,50 @@ export function formatPhoneForElement(rawPhone: string, el: FillableElement): st
   const placeholder = 'placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '';
   const maxLength = 'maxLength' in el && typeof el.maxLength === 'number' ? el.maxLength : -1;
   return formatPhoneForConstraints(rawPhone, { placeholder, maxLength });
+}
+
+/**
+ * Chuẩn hóa chữ in hoa không dấu (ví dụ ô KYC/Chủ thẻ có placeholder "NGUYEN VAN A" hoặc `data-uppercase="true"`)
+ * và cắt an toàn theo `maxLength` để tránh lỗi validation âm thầm trên trình duyệt.
+ */
+export function applyElementTextTransformAndLimit(
+  rawValue: string,
+  el: FillableElement,
+  kind: FieldKind,
+): string {
+  if (!rawValue) return '';
+  if (kind === 'password' || kind === 'confirmPassword' || kind === 'currentPassword') {
+    return rawValue;
+  }
+
+  let out = rawValue;
+  const placeholder =
+    'placeholder' in el && typeof (el as HTMLInputElement).placeholder === 'string'
+      ? (el as HTMLInputElement).placeholder.trim()
+      : el.getAttribute?.('placeholder')?.trim() ?? '';
+  const forceUpper =
+    ('dataset' in el && el.dataset?.uppercase === 'true') ||
+    ((kind === 'fullName' || kind === 'cardHolder') &&
+      placeholder.length >= 6 &&
+      /^[A-Z]{2,}(?:\s+[A-Z]+)+$/.test(placeholder));
+
+  if (forceUpper) {
+    out = removeVietnameseDiacritics(out).toUpperCase();
+  }
+
+  if (
+    kind !== 'cardNumber' &&
+    kind !== 'phone' &&
+    kind !== 'birthDate' &&
+    'maxLength' in el &&
+    typeof (el as HTMLInputElement).maxLength === 'number' &&
+    (el as HTMLInputElement).maxLength > 0 &&
+    out.length > (el as HTMLInputElement).maxLength
+  ) {
+    out = out.slice(0, (el as HTMLInputElement).maxLength);
+  }
+
+  return out;
 }
 
 /**

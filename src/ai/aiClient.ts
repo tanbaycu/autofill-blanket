@@ -120,7 +120,7 @@ async function callGeminiApi(
   fetchFn: FetchLike,
 ): Promise<string> {
   const baseUrl = resolveProviderBaseUrl(settings);
-  const model = settings.model.trim() || 'gemini-2.5-flash';
+  const model = settings.model.trim() || 'gemini-3-flash-preview';
   const endpoint = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.apiKey.trim())}`;
 
   const parts: Array<Record<string, unknown>> = [];
@@ -179,7 +179,7 @@ async function callOpenAICompatibleApi(
   fetchFn: FetchLike,
 ): Promise<string> {
   const baseUrl = resolveProviderBaseUrl(settings);
-  const model = settings.model.trim() || 'gpt-4o-mini';
+  const model = settings.model.trim() || 'gpt-5-mini';
   const endpoint = `${baseUrl}/chat/completions`;
 
   const headers: Record<string, string> = {
@@ -255,7 +255,8 @@ export async function requestAIFillPlan(
 ): Promise<AIFillPlanResponse> {
   const startedAt = Date.now();
   const baseUrl = resolveProviderBaseUrl(settings);
-  const model = settings.model.trim() || (settings.provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');
+  const model =
+    settings.model.trim() || (settings.provider === 'gemini' ? 'gemini-3-flash-preview' : 'gpt-5-mini');
 
   if (!settings.enabled) {
     return {
@@ -343,7 +344,8 @@ export async function testAIConnection(
 ): Promise<AIConnectionTestResult> {
   const startedAt = Date.now();
   const baseUrl = resolveProviderBaseUrl(settings);
-  const model = settings.model.trim() || (settings.provider === 'gemini' ? 'gemini-2.5-flash' : 'gpt-4o-mini');
+  const model =
+    settings.model.trim() || (settings.provider === 'gemini' ? 'gemini-3-flash-preview' : 'gpt-5-mini');
 
   if (!settings.apiKey.trim() && !isLocalEndpoint(baseUrl)) {
     return {

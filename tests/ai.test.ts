@@ -175,7 +175,7 @@ test('requestAIFillPlan gửi đúng payload Vision inline_data cho Google Gemin
     provider: 'gemini',
     apiKey: 'demo-gemini-key',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3-flash-preview',
     captureScreenshot: true,
     includeProfileContext: true,
     customInstruction: '',
@@ -196,7 +196,7 @@ test('requestAIFillPlan gửi đúng payload Vision inline_data cho Google Gemin
   assert.equal(res.ok, true);
   assert.equal(res.usedVision, true);
   assert.equal(res.suggestions.length, 2);
-  assert.match(capturedUrl, /gemini-2\.5-flash:generateContent\?key=demo-gemini-key/);
+  assert.match(capturedUrl, /gemini-3-flash-preview:generateContent\?key=demo-gemini-key/);
 
   const contents = capturedBody.contents as Array<{ parts: Array<Record<string, unknown>> }>;
   assert.ok(contents[0].parts.some((p) => 'inline_data' in p));
@@ -237,7 +237,7 @@ test('requestAIFillPlan hỗ trợ Ollama / LM Studio cục bộ qua OpenAI-Comp
     provider: 'openai',
     apiKey: '',
     baseUrl: 'http://localhost:11434/v1',
-    model: 'llama3.2-vision',
+    model: 'qwen3-vl:8b',
     captureScreenshot: true,
     includeProfileContext: false,
     customInstruction: '',
@@ -273,11 +273,26 @@ test('requestAIFillPlan báo lỗi thân thiện khi tắt AI hoặc thiếu API
   assert.match(noKeyRes.error ?? '', /API Key/i);
 });
 
-test('normalizeState khởi tạo mặc định aiSettings cho tệp sao lưu cũ và giữ nguyên cấu hình hợp lệ', () => {
+test('normalizeState khởi tạo mặc định aiSettings chuẩn 2026 và tự nâng cấp model cũ', () => {
   const fromLegacy = normalizeState({ profiles: [] });
   assert.equal(fromLegacy.aiSettings.enabled, false);
   assert.equal(fromLegacy.aiSettings.provider, 'gemini');
+  assert.equal(fromLegacy.aiSettings.model, 'gemini-3-flash-preview');
   assert.equal(fromLegacy.aiSettings.captureScreenshot, true);
+
+  const migratedGemini = normalizeState({
+    aiSettings: {
+      enabled: true,
+      provider: 'gemini',
+      model: 'gemini-2.5-flash',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      apiKey: 'demo',
+      captureScreenshot: true,
+      includeProfileContext: true,
+      customInstruction: '',
+    },
+  });
+  assert.equal(migratedGemini.aiSettings.model, 'gemini-3-flash-preview');
 
   const preserved = normalizeState({
     aiSettings: {
@@ -293,6 +308,7 @@ test('normalizeState khởi tạo mặc định aiSettings cho tệp sao lưu c�
   });
   assert.equal(preserved.aiSettings.enabled, true);
   assert.equal(preserved.aiSettings.provider, 'openai');
+  assert.equal(preserved.aiSettings.model, 'gpt-5-mini');
   assert.equal(preserved.aiSettings.apiKey, 'sk-test');
   assert.equal(preserved.aiSettings.captureScreenshot, false);
 });

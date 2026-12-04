@@ -5,7 +5,8 @@ import {
   removeVietnameseDiacritics,
 } from './generator.js';
 import { buildPresetSandboxCard } from './paymentGenerator.js';
-import type { Profile, SamplePersona, SampleSettings } from './types.js';
+import { tr } from './i18n.js';
+import type { Profile, SamplePersona, SampleSettings, UILanguage } from './types.js';
 
 function randomInt(maxExclusive: number): number {
   if (maxExclusive <= 1) return 0;
@@ -38,6 +39,34 @@ function generateUuidV4(): string {
   return `${randomLowerAlpha(8)}-${randomDigits(4)}-4${randomDigits(3)}-a${randomDigits(3)}-${randomLowerAlpha(12)}`;
 }
 
+function generateRandomVnPhone(): string {
+  const prefixes = ['090', '091', '093', '096', '097', '098', '032', '035', '038', '070', '079', '083', '086'];
+  const prefix = prefixes[randomInt(prefixes.length)];
+  return `${prefix}${randomDigits(7)}`;
+}
+
+function generateRandomVnTaxId(): string {
+  const head = randomInt(2) === 0 ? '0' : '8';
+  return `${head}${randomDigits(9)}`;
+}
+
+function generateRandomVnCccd(): string {
+  const provinces = ['001', '031', '048', '079', '092'];
+  const prov = provinces[randomInt(provinces.length)];
+  const centuryGender = randomInt(2) === 0 ? '0' : '1';
+  const birthYear = String(85 + randomInt(15)).padStart(2, '0');
+  return `${prov}${centuryGender}${birthYear}${randomDigits(6)}`;
+}
+
+function formatOffsetDate(daysOffset: number, iso: boolean): string {
+  const clamped = Math.max(-3650, Math.min(3650, daysOffset));
+  const target = new Date(Date.now() + clamped * 86_400_000);
+  const dd = String(target.getDate()).padStart(2, '0');
+  const mm = String(target.getMonth() + 1).padStart(2, '0');
+  const yyyy = String(target.getFullYear());
+  return iso ? `${yyyy}-${mm}-${dd}` : `${dd}/${mm}/${yyyy}`;
+}
+
 /**
  * Mở rộng các biến động (Dynamic Template Macros) trong giá trị hồ sơ hoặc trường tùy chỉnh:
  * - `{{domain}}`: tên miền rút gọn (vd: all4vn, github, shopee)
@@ -46,6 +75,11 @@ function generateUuidV4(): string {
  * - `{{alpha4}}`: 4 chữ cái thường ngẫu nhiên
  * - `{{date}}`: ngày hiện tại DD/MM/YYYY
  * - `{{iso_date}}`: ngày hiện tại YYYY-MM-DD
+ * - `{{plus_days:N}}`: ngày cách hôm nay N ngày dạng ISO YYYY-MM-DD (hỗ trợ số âm/dương)
+ * - `{{date_plus:N}}`: ngày cách hôm nay N ngày dạng DD/MM/YYYY
+ * - `{{phone_vn}}`: số điện thoại di động Việt Nam 10 số hợp lệ ngẫu nhiên
+ * - `{{tax_vn}}`: mã số thuế 10 số ngẫu nhiên
+ * - `{{cccd_vn}}`: số CCCD 12 số hợp lệ ngẫu nhiên
  * - `{{timestamp}}`: Unix timestamp (giây)
  * - `{{uuid}}`: UUID v4 chuẩn
  */
@@ -62,8 +96,8 @@ export function expandDynamicMacros(rawValue: string, hostname = ''): string {
   const domainSlug = extractDomainSlug(cleanHost) || 'local';
 
   return rawValue.replace(
-    /\{\{\s*(domain|host|rand4|rand6|alpha4|date|iso_date|timestamp|uuid)\s*\}\}/gi,
-    (_full, token: string) => {
+    /\{\{\s*(domain|host|rand4|rand6|alpha4|date|iso_date|timestamp|uuid|phone_vn|tax_vn|cccd_vn|plus_days|date_plus)(?:\s*:\s*(-?\d+))?\s*\}\}/gi,
+    (_full, token: string, param?: string) => {
       switch (token.toLowerCase()) {
         case 'domain':
           return domainSlug;
@@ -79,6 +113,16 @@ export function expandDynamicMacros(rawValue: string, hostname = ''): string {
           return `${dd}/${mm}/${yyyy}`;
         case 'iso_date':
           return `${yyyy}-${mm}-${dd}`;
+        case 'plus_days':
+          return formatOffsetDate(Number.parseInt(param ?? '0', 10) || 0, true);
+        case 'date_plus':
+          return formatOffsetDate(Number.parseInt(param ?? '0', 10) || 0, false);
+        case 'phone_vn':
+          return generateRandomVnPhone();
+        case 'tax_vn':
+          return generateRandomVnTaxId();
+        case 'cccd_vn':
+          return generateRandomVnCccd();
         case 'timestamp':
           return String(Math.floor(now.getTime() / 1000));
         case 'uuid':
@@ -129,6 +173,7 @@ export function buildQuickSlashItems(
   sample: SamplePersona,
   settings: SampleSettings,
   hostname: string,
+  lang: UILanguage = 'vi',
 ): QuickSlashItem[] {
   const items: QuickSlashItem[] = [];
   const expand = (val?: string) => expandDynamicMacros((val ?? '').trim(), hostname);
@@ -154,23 +199,23 @@ export function buildQuickSlashItems(
   };
 
   if (profile) {
-    pushItem('email', 'Email hồ sơ', expand(profile.fields.email), { extraKw: 'mail thu' });
-    pushItem('name', 'Họ và tên', expand(profile.fields.fullName), { extraKw: 'ho ten fullname' });
-    pushItem('user', 'Tên người dùng', expand(profile.fields.username), { isMono: true, extraKw: 'username handle' });
-    pushItem('phone', 'Số điện thoại', expand(profile.fields.phone), { isMono: true, extraKw: 'sdt tel mobile' });
-    pushItem('addr', 'Địa chỉ đầy đủ', [
+    pushItem('email', tr(lang, 'Email hồ sơ', 'Profile email'), expand(profile.fields.email), { extraKw: 'mail thu' });
+    pushItem('name', tr(lang, 'Họ và tên', 'Full name'), expand(profile.fields.fullName), { extraKw: 'ho ten fullname' });
+    pushItem('user', tr(lang, 'Tên người dùng', 'Username'), expand(profile.fields.username), { isMono: true, extraKw: 'username handle' });
+    pushItem('phone', tr(lang, 'Số điện thoại', 'Phone number'), expand(profile.fields.phone), { isMono: true, extraKw: 'sdt tel mobile' });
+    pushItem('addr', tr(lang, 'Địa chỉ đầy đủ', 'Full address'), [
       expand(profile.fields.address),
       expand(profile.fields.ward),
       expand(profile.fields.district),
       expand(profile.fields.city),
     ].filter(Boolean).join(', '), { extraKw: 'address dia chi nha' });
-    pushItem('city', 'Tỉnh / Thành phố', expand(profile.fields.city), { extraKw: 'tinh thanh pho' });
-    pushItem('tax', 'Mã số thuế (MST)', expand(profile.fields.taxId), { isMono: true, extraKw: 'mst vat' });
-    pushItem('cccd', 'Số CCCD / Định danh', expand(profile.fields.identityId), { isMono: true, extraKw: 'cmnd identity' });
-    pushItem('company', 'Công ty / Tổ chức', expand(profile.fields.company), { extraKw: 'cong ty org' });
-    pushItem('dob', 'Ngày sinh', expand(profile.fields.birthDate), { isMono: true, extraKw: 'ngay sinh birthday' });
-    pushItem('web', 'Trang web / Portfolio', expand(profile.fields.website), { isMono: true, extraKw: 'url link' });
-    pushItem('bio', 'Ghi chú / Giới thiệu', expand(profile.fields.bio), { extraKw: 'note ghi chu' });
+    pushItem('city', tr(lang, 'Tỉnh / Thành phố', 'City / Province'), expand(profile.fields.city), { extraKw: 'tinh thanh pho' });
+    pushItem('tax', tr(lang, 'Mã số thuế (MST)', 'Tax / VAT ID'), expand(profile.fields.taxId), { isMono: true, extraKw: 'mst vat' });
+    pushItem('cccd', tr(lang, 'Số CCCD / Định danh', 'National ID'), expand(profile.fields.identityId), { isMono: true, extraKw: 'cmnd identity' });
+    pushItem('company', tr(lang, 'Công ty / Tổ chức', 'Company / Org'), expand(profile.fields.company), { extraKw: 'cong ty org' });
+    pushItem('dob', tr(lang, 'Ngày sinh', 'Date of birth'), expand(profile.fields.birthDate), { isMono: true, extraKw: 'ngay sinh birthday' });
+    pushItem('web', tr(lang, 'Trang web / Portfolio', 'Website / Portfolio'), expand(profile.fields.website), { isMono: true, extraKw: 'url link' });
+    pushItem('bio', tr(lang, 'Ghi chú / Giới thiệu', 'Bio / Delivery note'), expand(profile.fields.bio), { extraKw: 'note ghi chu' });
 
     for (const cf of profile.customFields) {
       const val = expand(cf.value);
@@ -179,7 +224,7 @@ export function buildQuickSlashItems(
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '')
         .slice(0, 12) || 'custom';
-      pushItem(slug, cf.label || 'Trường tùy chỉnh', val, {
+      pushItem(slug, cf.label || tr(lang, 'Trường tùy chỉnh', 'Custom field'), val, {
         extraKw: cf.keywords.join(' '),
       });
     }
@@ -187,37 +232,62 @@ export function buildQuickSlashItems(
 
   const aliasEmail = buildDomainEmailAlias(settings.baseEmailForAlias, hostname);
   if (aliasEmail) {
-    pushItem('alias', 'Email alias theo trang này', aliasEmail, { isMono: true, extraKw: 'email domain' });
+    pushItem('alias', tr(lang, 'Email alias theo trang này', 'Domain +alias email'), aliasEmail, { isMono: true, extraKw: 'email domain' });
   }
 
   const strongPwd = generateStrongPassword(settings.passwordLength, settings.includeSymbols);
-  pushItem('pass', `Mật khẩu mạnh mới (${settings.passwordLength} ký tự)`, strongPwd, {
-    isMono: true,
-    isPassword: true,
-    extraKw: 'password mat khau strong',
-  });
+  pushItem(
+    'pass',
+    tr(
+      lang,
+      `Mật khẩu mạnh mới (${settings.passwordLength} ký tự)`,
+      `New strong password (${settings.passwordLength} chars)`,
+    ),
+    strongPwd,
+    {
+      isMono: true,
+      isPassword: true,
+      extraKw: 'password mat khau strong',
+    },
+  );
 
   if (settings.enablePaymentSandbox) {
     const visa = buildPresetSandboxCard('visa', profile?.fields.fullName || sample.fields.fullName);
-    pushItem('visa', 'Thẻ Visa Sandbox 4242', visa.formattedNumber, {
+    pushItem('visa', tr(lang, 'Thẻ Visa Sandbox 4242', 'Visa Sandbox 4242 Card'), visa.formattedNumber, {
       isMono: true,
       extraKw: 'card the thanh toan stripe',
     });
-    pushItem('luhn', `Thẻ FakeXYZ ${sample.paymentCard.label}`, sample.paymentCard.formattedNumber, {
+    pushItem('luhn', tr(lang, `Thẻ FakeXYZ ${sample.paymentCard.label}`, `FakeXYZ ${sample.paymentCard.label}`), sample.paymentCard.formattedNumber, {
       isMono: true,
       extraKw: 'card fakexyz sandbox',
     });
   }
 
-  pushItem('zip', 'Mã bưu chính / ZIP FakeXYZ', sample.fields.postalCode, {
+  pushItem('zip', tr(lang, 'Mã bưu chính / ZIP FakeXYZ', 'FakeXYZ Postal / ZIP Code'), sample.fields.postalCode, {
     isMono: true,
     extraKw: 'postal billing',
   });
-  pushItem('date', 'Ngày hôm nay (ISO)', expandDynamicMacros('{{iso_date}}', hostname), {
+  pushItem('phone_rand', tr(lang, 'SĐT Việt Nam ngẫu nhiên mới', 'Random VN mobile number'), generateRandomVnPhone(), {
+    isMono: true,
+    extraKw: 'sdt phone random qa vn',
+  });
+  pushItem('cccd_rand', tr(lang, 'Số CCCD 12 số ngẫu nhiên', 'Random 12-digit VN ID'), generateRandomVnCccd(), {
+    isMono: true,
+    extraKw: 'cccd cmnd identity random qa',
+  });
+  pushItem('tax_rand', tr(lang, 'Mã số thuế 10 số ngẫu nhiên', 'Random 10-digit Tax ID'), generateRandomVnTaxId(), {
+    isMono: true,
+    extraKw: 'mst tax vat random qa',
+  });
+  pushItem('date', tr(lang, 'Ngày hôm nay (ISO)', 'Today (ISO date)'), expandDynamicMacros('{{iso_date}}', hostname), {
     isMono: true,
     extraKw: 'today ngay hom nay',
   });
-  pushItem('uuid', 'UUID v4 ngẫu nhiên', generateUuidV4(), {
+  pushItem('next7d', tr(lang, 'Ngày hẹn +7 ngày (ISO)', 'Due date +7 days (ISO)'), expandDynamicMacros('{{plus_days:7}}', hostname), {
+    isMono: true,
+    extraKw: 'future booking deadline next week',
+  });
+  pushItem('uuid', tr(lang, 'UUID v4 ngẫu nhiên', 'Random UUID v4'), generateUuidV4(), {
     isMono: true,
     extraKw: 'guid id random',
   });

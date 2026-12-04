@@ -11,6 +11,19 @@ function hasChromeStorage(): boolean {
   );
 }
 
+const LEGACY_MODEL_UPGRADES: Record<string, string> = {
+  'gemini-2.5-flash': 'gemini-3-flash-preview',
+  'gemini-2.0-flash': 'gemini-3-flash-preview',
+  'gpt-4o-mini': 'gpt-5-mini',
+  'llama3.2-vision': 'qwen3-vl:8b',
+};
+
+function migrateLegacyModelId(rawModel: string | undefined): string {
+  const clean = typeof rawModel === 'string' ? rawModel.trim() : '';
+  if (!clean) return DEFAULT_STATE.aiSettings.model;
+  return LEGACY_MODEL_UPGRADES[clean.toLowerCase()] ?? clean;
+}
+
 /**
  * Chuẩn hóa dữ liệu đọc từ bộ nhớ nhằm đảm bảo tương thích ngược khi nâng cấp cấu trúc state
  * và tránh lỗi runtime nếu người dùng nhập file JSON thiếu trường phụ.
@@ -93,10 +106,7 @@ export function normalizeState(raw: unknown): ExtensionState {
         typeof candidate.aiSettings?.baseUrl === 'string' && candidate.aiSettings.baseUrl.trim()
           ? candidate.aiSettings.baseUrl.trim()
           : DEFAULT_STATE.aiSettings.baseUrl,
-      model:
-        typeof candidate.aiSettings?.model === 'string' && candidate.aiSettings.model.trim()
-          ? candidate.aiSettings.model.trim()
-          : DEFAULT_STATE.aiSettings.model,
+      model: migrateLegacyModelId(candidate.aiSettings?.model),
       captureScreenshot:
         typeof candidate.aiSettings?.captureScreenshot === 'boolean'
           ? candidate.aiSettings.captureScreenshot
@@ -113,6 +123,15 @@ export function normalizeState(raw: unknown): ExtensionState {
     settings: {
       ...DEFAULT_STATE.settings,
       ...(candidate.settings ?? {}),
+      preserveExistingValues:
+        typeof candidate.settings?.preserveExistingValues === 'boolean'
+          ? candidate.settings.preserveExistingValues
+          : DEFAULT_STATE.settings.preserveExistingValues,
+      promptSaveOnSubmit:
+        typeof candidate.settings?.promptSaveOnSubmit === 'boolean'
+          ? candidate.settings.promptSaveOnSubmit
+          : DEFAULT_STATE.settings.promptSaveOnSubmit,
+      uiLanguage: candidate.settings?.uiLanguage === 'en' ? 'en' : 'vi',
       disabledDomains: Array.isArray(candidate.settings?.disabledDomains)
         ? Array.from(new Set(candidate.settings.disabledDomains.map(normalizeDomain).filter(Boolean)))
         : [],

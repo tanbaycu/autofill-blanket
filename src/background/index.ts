@@ -3,7 +3,7 @@ import {
   requestAIFillPlan,
   testAIConnection,
 } from '../ai/index.js';
-import { FIELD_LABELS_VI } from '../shared/constants.js';
+import { getFieldLabel, tr } from '../shared/i18n.js';
 import { generateSamplePersona } from '../shared/generator.js';
 import { buildScenarioSandboxCard, generateLuhnSandboxCard } from '../shared/paymentGenerator.js';
 import { isDomainMatchedForProfile, loadState, subscribeStateChange } from '../shared/storage.js';
@@ -24,6 +24,8 @@ const MENU_CARD_PREFIX = 'afb-card:';
 const MENU_CARD_RANDOM = 'afb-card-random';
 const MENU_BIND_PARENT = 'afb-bind-parent';
 const MENU_BIND_PREFIX = 'afb-bind:';
+const MENU_TOGGLE_XRAY = 'afb-toggle-xray';
+const MENU_CLEAR_FORM = 'afb-clear-form';
 const MENU_CAPTURE = 'afb-capture';
 const MENU_OPEN_STUDIO = 'afb-open-studio';
 
@@ -72,17 +74,18 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
 
   chrome.contextMenus.removeAll(() => {
     if (seq !== menuRebuildSeq) return;
+    const lang = state.settings.uiLanguage;
 
     chrome.contextMenus.create({
       id: MENU_ROOT,
-      title: 'Auto-Fill Blanket',
+      title: 'Autofill Blanket',
       contexts: ['editable', 'page'],
     });
 
     chrome.contextMenus.create({
       id: MENU_PROFILES_PARENT,
       parentId: MENU_ROOT,
-      title: 'Điền bằng hồ sơ cá nhân',
+      title: tr(lang, 'Điền bằng hồ sơ cá nhân', 'Fill with saved profile'),
       contexts: ['editable', 'page'],
     });
 
@@ -90,7 +93,9 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
       chrome.contextMenus.create({
         id: `${MENU_PROFILE_PREFIX}${profile.id}`,
         parentId: MENU_PROFILES_PARENT,
-        title: profile.isDefault ? `${profile.name} (Mặc định)` : profile.name,
+        title: profile.isDefault
+          ? tr(lang, `${profile.name} (Mặc định)`, `${profile.name} (Default)`)
+          : profile.name,
         contexts: ['editable', 'page'],
       });
     }
@@ -98,7 +103,7 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
     chrome.contextMenus.create({
       id: MENU_FILL_SAMPLE,
       parentId: MENU_ROOT,
-      title: 'Điền dữ liệu mẫu FakeXYZ (Alt+Shift+X)',
+      title: tr(lang, 'Điền dữ liệu mẫu FakeXYZ (Alt+Shift+X)', 'Fill FakeXYZ sample (Alt+Shift+X)'),
       contexts: ['editable', 'page'],
     });
 
@@ -106,8 +111,16 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
       id: MENU_FILL_AI,
       parentId: MENU_ROOT,
       title: state.aiSettings.enabled
-        ? `Điền thông minh bằng AI Vision (${state.aiSettings.model})`
-        : 'Điền thông minh bằng AI Vision (Cấu hình trong Studio)',
+        ? tr(
+            lang,
+            `Điền thông minh bằng AI Vision (${state.aiSettings.model})`,
+            `Smart fill with AI Vision (${state.aiSettings.model})`,
+          )
+        : tr(
+            lang,
+            'Điền thông minh bằng AI Vision (Cấu hình trong Studio)',
+            'Smart fill with AI Vision (Configure in Studio)',
+          ),
       contexts: ['editable', 'page'],
     });
 
@@ -115,7 +128,7 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
       chrome.contextMenus.create({
         id: MENU_CARDS_PARENT,
         parentId: MENU_ROOT,
-        title: 'Điền thẻ kiểm thử FakeXYZ',
+        title: tr(lang, 'Điền thẻ kiểm thử FakeXYZ', 'Fill FakeXYZ sandbox card'),
         contexts: ['editable', 'page'],
       });
 
@@ -145,7 +158,7 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
       chrome.contextMenus.create({
         id: MENU_CARD_RANDOM,
         parentId: MENU_CARDS_PARENT,
-        title: 'Sinh thẻ Luhn ngẫu nhiên + ZIP',
+        title: tr(lang, 'Sinh thẻ Luhn ngẫu nhiên + ZIP', 'Generate random Luhn card + ZIP'),
         contexts: ['editable', 'page'],
       });
     }
@@ -153,7 +166,7 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
     chrome.contextMenus.create({
       id: MENU_BIND_PARENT,
       parentId: MENU_ROOT,
-      title: 'Gán ô đang chọn với trường',
+      title: tr(lang, 'Gán ô đang chọn với trường', 'Bind field to type'),
       contexts: ['editable'],
     });
 
@@ -161,7 +174,7 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
       chrome.contextMenus.create({
         id: `${MENU_BIND_PREFIX}${kind}`,
         parentId: MENU_BIND_PARENT,
-        title: FIELD_LABELS_VI[kind] ?? kind,
+        title: getFieldLabel(kind, lang),
         contexts: ['editable'],
       });
     }
@@ -175,7 +188,7 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
     chrome.contextMenus.create({
       id: `${MENU_BIND_PREFIX}clear`,
       parentId: MENU_BIND_PARENT,
-      title: 'Gỡ gán thủ công trên ô này',
+      title: tr(lang, 'Gỡ gán thủ công trên ô này', 'Clear manual field binding'),
       contexts: ['editable'],
     });
 
@@ -187,16 +200,30 @@ async function setupContextMenus(stateArg?: ExtensionState): Promise<void> {
     });
 
     chrome.contextMenus.create({
+      id: MENU_TOGGLE_XRAY,
+      parentId: MENU_ROOT,
+      title: tr(lang, 'Soi nhận diện trường trên trang (Alt+Shift+I)', 'Inspect page fields with X-Ray (Alt+Shift+I)'),
+      contexts: ['editable', 'page'],
+    });
+
+    chrome.contextMenus.create({
+      id: MENU_CLEAR_FORM,
+      parentId: MENU_ROOT,
+      title: tr(lang, 'Xoá trắng biểu mẫu hiện tại', 'Clear current form'),
+      contexts: ['editable', 'page'],
+    });
+
+    chrome.contextMenus.create({
       id: MENU_CAPTURE,
       parentId: MENU_ROOT,
-      title: 'Lưu biểu mẫu đang nhập thành hồ sơ',
+      title: tr(lang, 'Lưu biểu mẫu đang nhập thành hồ sơ', 'Save current form as profile'),
       contexts: ['editable', 'page'],
     });
 
     chrome.contextMenus.create({
       id: MENU_OPEN_STUDIO,
       parentId: MENU_ROOT,
-      title: 'Mở Auto-Fill Blanket Studio',
+      title: tr(lang, 'Mở Autofill Blanket Studio', 'Open Autofill Blanket Studio'),
       contexts: ['editable', 'page'],
     });
   });
@@ -301,6 +328,16 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     return;
   }
 
+  if (menuId === MENU_TOGGLE_XRAY) {
+    void sendToTab(tab.id, { type: 'TOGGLE_XRAY_MODE' });
+    return;
+  }
+
+  if (menuId === MENU_CLEAR_FORM) {
+    void sendToTab(tab.id, { type: 'CLEAR_ACTIVE_FORM' });
+    return;
+  }
+
   if (menuId === MENU_CAPTURE) {
     void sendToTab(tab.id, { type: 'CAPTURE_ACTIVE_FORM' });
   }
@@ -316,6 +353,8 @@ chrome.commands.onCommand.addListener(async (command) => {
     await broadcastCoordinatedSample(activeTab);
   } else if (command === 'open-quick-palette') {
     await sendToTab(activeTab.id, { type: 'OPEN_SLASH_PALETTE' });
+  } else if (command === 'toggle-xray-inspector') {
+    await sendToTab(activeTab.id, { type: 'TOGGLE_XRAY_MODE' });
   }
 });
 

@@ -75,8 +75,13 @@ async function build() {
     fs.copyFileSync(path.join(rootDir, srcRel), path.join(distDir, distRel));
   }
 
+  const localesSrc = path.join(rootDir, 'public/_locales');
+  if (fs.existsSync(localesSrc)) {
+    fs.cpSync(localesSrc, path.join(distDir, '_locales'), { recursive: true });
+  }
+
   generateIcons(path.join(distDir, 'icons'));
-  console.log('Build Auto-Fill Blanket thành công tại:', distDir);
+  console.log('Build Autofill Blanket thành công tại:', distDir);
 }
 
 build().catch((error) => {

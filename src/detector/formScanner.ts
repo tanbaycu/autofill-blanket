@@ -5,7 +5,12 @@ import type {
   FillableElement,
   StandardFieldKind,
 } from '../shared/types.js';
-import { classifyElement, extractElementSignals, isElementFillable } from './fieldClassifier.js';
+import {
+  classifyElement,
+  extractElementSignals,
+  isElementFillable,
+  readElementValue,
+} from './fieldClassifier.js';
 import { type ClassifyOptions, isExplicitNewPasswordSignal } from './fieldPatterns.js';
 
 const MODAL_SELECTOR = [
@@ -20,27 +25,82 @@ const MODAL_SELECTOR = [
   '.afb-form-scope',
 ].join(', ');
 
-const FILLABLE_SELECTOR = 'input, textarea, select, button[role="combobox"][data-afb-field]';
+export const FILLABLE_SELECTOR =
+  'input, textarea, select, button[role="combobox"], [role="combobox"][tabindex], [contenteditable="true"]';
+
+function getParentOrShadowHost(node: Element | null): HTMLElement | null {
+  if (!node) return null;
+  if (node.parentElement) return node.parentElement;
+  const root = typeof node.getRootNode === 'function' ? node.getRootNode() : null;
+  if (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot && root.host instanceof HTMLElement) {
+    return root.host;
+  }
+  return null;
+}
 
 /**
- * Tìm vùng chứa biểu mẫu hợp lý nhất quanh ô đang focus (hỗ trợ cả phần tử nằm trong Open ShadowRoot).
+ * Quét sâu toàn bộ ô nhập liệu xuyên qua các Open Shadow DOM (Web Components, Shoelace, Lit, Material Web, LWC)
+ * theo đúng thứ tự hiển thị tài liệu, tự bỏ qua lớp overlay của chính tiện ích (`#afb-extension-root`).
+ */
+export function queryFillableDeep(
+  root: ParentNode,
+  options?: { maxShadowDepth?: number; skipIgnored?: boolean },
+): Element[] {
+  const maxDepth = options?.maxShadowDepth ?? 4;
+  const skipIgnored = options?.skipIgnored ?? false;
+  const results: Element[] = [];
+  const seen = new Set<Element>();
+
+  const walk = (node: ParentNode, depth: number) => {
+    const children = node.children;
+    for (let i = 0; i < children.length; i += 1) {
+      const el = children[i];
+      if (el.id === 'afb-extension-root') continue;
+      if (skipIgnored && el.getAttribute('data-afb-ignore') === 'true') continue;
+
+      if (el.matches(FILLABLE_SELECTOR) && !seen.has(el)) {
+        seen.add(el);
+        results.push(el);
+      }
+
+      if (depth < maxDepth && el.shadowRoot) {
+        walk(el.shadowRoot, depth + 1);
+      }
+
+      if (el.children.length > 0) {
+        walk(el, depth);
+      }
+    }
+  };
+
+  walk(root, 0);
+  return results;
+}
+
+/**
+ * Tìm vùng chứa biểu mẫu hợp lý nhất quanh ô đang focus (leo xuyên qua cả Open ShadowRoot lên <form>/modal cha).
  */
 export function resolveFormContainer(activeEl: FillableElement): HTMLElement {
-  const directScope = activeEl.closest<HTMLElement>(MODAL_SELECTOR);
-  if (directScope) {
-    return directScope;
+  let cursor: HTMLElement | null =
+    typeof HTMLElement !== 'undefined' && activeEl instanceof HTMLElement ? activeEl : getParentOrShadowHost(activeEl);
+
+  while (cursor && cursor !== document.body) {
+    if (cursor.matches(MODAL_SELECTOR)) {
+      return cursor;
+    }
+    cursor = getParentOrShadowHost(cursor);
   }
 
-  let current: HTMLElement | null = activeEl.parentElement;
-  let bestCandidate: HTMLElement = activeEl.parentElement ?? document.body;
+  let current: HTMLElement | null = getParentOrShadowHost(activeEl);
+  let bestCandidate: HTMLElement = current ?? document.body;
 
   for (let depth = 0; depth < 6 && current && current !== document.body; depth += 1) {
-    const inputs = current.querySelectorAll(FILLABLE_SELECTOR);
+    const inputs = queryFillableDeep(current);
     if (inputs.length >= 2 && inputs.length <= 24) {
       bestCandidate = current;
       if (inputs.length >= 3) break;
     }
-    current = current.parentElement;
+    current = getParentOrShadowHost(current);
   }
 
   return bestCandidate;
@@ -62,9 +122,7 @@ export function scanFormAroundElement(
   }
 
   const container = resolveFormContainer(activeEl);
-  const rawElements = Array.from(container.querySelectorAll(FILLABLE_SELECTOR)).filter(
-    isElementFillable,
-  );
+  const rawElements = queryFillableDeep(container).filter(isElementFillable);
 
   if (!rawElements.includes(activeEl)) {
     rawElements.unshift(activeEl);
@@ -126,9 +184,7 @@ export function captureFilledFieldsFromContainer(
   container: HTMLElement,
   customFields: readonly CustomFieldRule[] = [],
 ): Partial<Record<StandardFieldKind, string>> {
-  const rawElements = Array.from(container.querySelectorAll(FILLABLE_SELECTOR)).filter(
-    isElementFillable,
-  );
+  const rawElements = queryFillableDeep(container).filter(isElementFillable);
   const hasNewPasswordInForm = rawElements.some((el) =>
     isExplicitNewPasswordSignal(extractElementSignals(el, false, false)),
   );
@@ -160,9 +216,7 @@ export function captureFilledFieldsFromContainer(
       continue;
     }
 
-    const rawVal = (
-      el instanceof HTMLButtonElement ? el.dataset.value ?? '' : el.value
-    ).trim();
+    const rawVal = readElementValue(el).trim();
     if (!rawVal) continue;
 
     if (result.kind === 'birthDay') {
@@ -225,9 +279,8 @@ export function findPrimaryFormOnPage(
   );
 
   for (const scope of modalScopes) {
-    const firstInput = Array.from(scope.querySelectorAll(FILLABLE_SELECTOR)).find(
-      isElementFillable,
-    );
+    if (scope.closest('[data-afb-ignore="true"]')) continue;
+    const firstInput = queryFillableDeep(scope, { skipIgnored: true }).find(isElementFillable);
     if (!firstInput) continue;
     const scanned = scanFormAroundElement(firstInput, customFields, options);
     if (scanned && scanned.fields.length > 0) {
@@ -235,9 +288,7 @@ export function findPrimaryFormOnPage(
     }
   }
 
-  const anyInput = Array.from(document.querySelectorAll(FILLABLE_SELECTOR)).find(
-    isElementFillable,
-  );
+  const anyInput = queryFillableDeep(document, { skipIgnored: true }).find(isElementFillable);
   if (!anyInput) return null;
   return scanFormAroundElement(anyInput, customFields, options);
 }

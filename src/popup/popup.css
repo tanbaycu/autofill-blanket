@@ -41,6 +41,33 @@ body {
   white-space: nowrap;
 }
 
+.popup-brand-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lang-pill-btn {
+  height: 26px;
+  min-width: 34px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid #3c3c3c;
+  background: #242424;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.lang-pill-btn:hover {
+  background: #363636;
+  border-color: #606060;
+}
+
 /* Công tắc nằm trên thanh đen #141414 cần tương phản đảo ngược để dễ nhìn */
 .brand-switch {
   background: #404040;
@@ -254,6 +281,80 @@ body {
 
 .profile-row[aria-checked="true"] .profile-row-check {
   opacity: 1;
+}
+
+.profile-pin-btn {
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.profile-pin-btn:hover {
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+.profile-pin-btn[aria-pressed="true"] {
+  background: var(--card-sky);
+  border-color: var(--card-sky);
+  color: var(--card-pastel-ink);
+}
+
+.quick-copy-band {
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--secondary);
+}
+
+.quick-copy-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.quick-copy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.quick-copy-chip {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--foreground-soft);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.quick-copy-chip:hover {
+  background: var(--item-hover);
+  color: var(--foreground);
+}
+
+.quick-copy-chip[data-copied="true"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 .popup-footer {

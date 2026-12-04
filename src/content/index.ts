@@ -4,23 +4,32 @@ import {
   requestAIFillPlan,
   type AIFillPlanResponse,
 } from '../ai/index.js';
-import { computeElementSelectorKey, isElementFillable } from '../detector/fieldClassifier.js';
+import {
+  computeElementSelectorKey,
+  isElementFillable,
+  readElementValue,
+} from '../detector/fieldClassifier.js';
 import {
   captureFilledFieldsFromContainer,
   findPrimaryFormOnPage,
+  resolveFormContainer,
   scanFormAroundElement,
 } from '../detector/formScanner.js';
 import {
   applyFillAssignments,
+  applyGenderRadioInContainer,
   buildPaymentCardAssignments,
   buildProfileAssignments,
   buildSampleAssignments,
+  clearDetectedFormFields,
+  filterEmptyFieldAssignments,
   isPaymentFieldKind,
 } from '../filler/domFiller.js';
-import { FIELD_LABELS_VI } from '../shared/constants.js';
-import { getOrCreateStickySamplePersona } from '../shared/generator.js';
+import { getFieldLabel, tr } from '../shared/i18n.js';
+import { getOrCreateStickySamplePersona, removeVietnameseDiacritics } from '../shared/generator.js';
 import { extractSlashTrigger } from '../shared/macroEngine.js';
 import { buildPresetSandboxCard, buildScenarioSandboxCard } from '../shared/paymentGenerator.js';
+import { evaluateSubmittedFieldsDiff } from '../shared/profileDiff.js';
 import {
   isAutoFillOnLoadEnabled,
   isDomainDisabled,
@@ -86,7 +95,38 @@ function bootstrapContentEngine(): void {
   let hasRunAutoLoadFill = false;
   let rafId: number | null = null;
   let badgeTimerId: number | null = null;
+  let multiStepTimerId: number | null = null;
   let lastBadgeSignature = '';
+  let lastPromptedStepSignature = '';
+  let lastSubmitPromptAt = 0;
+
+  interface ActiveFillSession {
+    mode: 'profile' | 'sample';
+    profileId?: string;
+    label: string;
+    filledElements: WeakSet<Element>;
+    timestamp: number;
+  }
+  let lastFillSession: ActiveFillSession | null = null;
+
+  const recordFillSession = (
+    mode: 'profile' | 'sample',
+    label: string,
+    elements: readonly FillableElement[],
+    profileId?: string,
+  ): void => {
+    if (isSubFrame || elements.length < 2) return;
+    const set = new WeakSet<Element>();
+    for (const el of elements) set.add(el);
+    lastFillSession = {
+      mode,
+      profileId,
+      label,
+      filledElements: set,
+      timestamp: Date.now(),
+    };
+    lastPromptedStepSignature = '';
+  };
 
   const ui = new AutofillPopoverUI({
     onOpenOptions: (tab) => {
@@ -107,10 +147,16 @@ function bootstrapContentEngine(): void {
     onCaptureForm: (container) => {
       void captureFormAsProfile(container);
     },
+    onClearForm: (form) => {
+      clearFormWithUndo(form);
+    },
     onTriggerAIFill: (container) => {
       void fillFormWithAI(container);
     },
-    onFillCommitted: (count, sourceLabel) => {
+    onFillCommitted: (count, sourceLabel, meta) => {
+      if (meta && meta.elements.length >= 2) {
+        recordFillSession(meta.mode, sourceLabel, meta.elements, meta.profileId);
+      }
       window.__AFB_PLAYGROUND_HOOK__?.onFill?.(count, sourceLabel);
     },
   });
@@ -148,23 +194,58 @@ function bootstrapContentEngine(): void {
     if (!state || !target || !isElementFillable(target)) return false;
     if (target.closest('[data-afb-ignore="true"]')) return false;
     activeElement = target;
-    const currentVal = target instanceof HTMLButtonElement ? target.dataset.value ?? '' : target.value;
+    const currentVal = readElementValue(target);
     const detectedSlash = extractSlashTrigger(currentVal);
     const slashInfo = detectedSlash ?? {
-      prefixBefore: target instanceof HTMLTextAreaElement && currentVal.trim() ? `${currentVal.trimEnd()} ` : '',
+      prefixBefore:
+        (target instanceof HTMLTextAreaElement || !(target instanceof HTMLInputElement)) &&
+        currentVal.trim()
+          ? `${currentVal.trimEnd()} `
+          : '',
       query: '',
     };
     ui.openSlashPalette(target, state, slashInfo);
     return true;
   }
 
-  async function bindContextElementToKind(targetKind: StandardFieldKind | 'clear'): Promise<void> {
-    if (!state) return;
-    const candidate =
-      (lastContextElement && lastContextElement.isConnected ? lastContextElement : null) ??
-      (activeElement && activeElement.isConnected ? activeElement : null) ??
-      (isElementFillable(document.activeElement) ? document.activeElement : null);
+  function clearFormWithUndo(explicitForm?: ReturnType<typeof findPrimaryFormOnPage>): number {
+    if (!state) return 0;
+    const targetForm =
+      explicitForm ?? findPrimaryFormOnPage(collectAllCustomFields(state), getClassifyOptions());
+    if (!targetForm) {
+      if (!isSubFrame) {
+        ui.showToast('Không tìm thấy biểu mẫu đang mở để xoá trắng');
+      }
+      return 0;
+    }
+    const snapshot = clearDetectedFormFields(targetForm);
+    if (snapshot.length === 0) {
+      if (!isSubFrame) {
+        ui.showToast('Biểu mẫu hiện đang trống sẵn');
+      }
+      return 0;
+    }
+    ui.closePopover();
+    if (!isSubFrame) {
+      ui.showToast(
+        tr(
+          state.settings.uiLanguage,
+          `Đã xoá trắng ${snapshot.length} ô`,
+          `Cleared ${snapshot.length} fields`,
+        ),
+        snapshot,
+      );
+    }
+    window.__AFB_PLAYGROUND_HOOK__?.onFill?.(0, 'Xoá trắng biểu mẫu');
+    return snapshot.length;
+  }
 
+  async function bindSpecificElementToKind(
+    candidate: FillableElement | null,
+    targetKind: StandardFieldKind | 'clear',
+    reopenPopover = true,
+  ): Promise<void> {
+    if (!state) return;
     if (!candidate) {
       ui.showToast('Hãy nhấp chuột phải trực tiếp vào ô nhập cần gán trường');
       return;
@@ -180,10 +261,14 @@ function bootstrapContentEngine(): void {
       state.settings.siteBindings = nextBindings;
       state = await saveState(state);
       ui.showToast(`Đã gỡ gán thủ công trên ô ${selectorKey}`);
+      if (ui.isXrayActive()) {
+        ui.refreshXray(buildXrayContext());
+      }
       return;
     }
 
-    const label = FIELD_LABELS_VI[targetKind] ?? targetKind;
+    const lang = state.settings.uiLanguage;
+    const label = getFieldLabel(targetKind, lang);
     nextBindings.push({
       id: `bind-${Date.now()}`,
       hostname,
@@ -194,8 +279,169 @@ function bootstrapContentEngine(): void {
     });
     state.settings.siteBindings = nextBindings;
     state = await saveState(state);
-    ui.showToast(`Đã nhớ ô này là "${label}" trên ${hostname}`);
-    handleFocusOrActivate(candidate, true);
+    ui.showToast(
+      tr(lang, `Đã nhớ ô này là "${label}" trên ${hostname}`, `Bound input to "${label}" on ${hostname}`),
+    );
+    if (ui.isXrayActive()) {
+      ui.refreshXray(buildXrayContext());
+    } else if (reopenPopover) {
+      handleFocusOrActivate(candidate, true);
+    }
+  }
+
+  function buildXrayContext() {
+    return {
+      lang: state?.settings.uiLanguage ?? 'vi',
+      customFields: state ? collectAllCustomFields(state) : [],
+      options: getClassifyOptions(),
+      onBindField: (el: FillableElement, kind: StandardFieldKind | 'clear') => {
+        void bindSpecificElementToKind(el, kind, false);
+      },
+    };
+  }
+
+  function toggleXrayInspector(): boolean {
+    if (isSubFrame || !state) return false;
+    if (ui.isXrayActive()) {
+      ui.closeXray();
+      return false;
+    }
+    ui.openXray(buildXrayContext());
+    return true;
+  }
+
+  async function bindContextElementToKind(targetKind: StandardFieldKind | 'clear'): Promise<void> {
+    const candidate =
+      (lastContextElement && lastContextElement.isConnected ? lastContextElement : null) ??
+      (activeElement && activeElement.isConnected ? activeElement : null) ??
+      (isElementFillable(document.activeElement) ? document.activeElement : null);
+    await bindSpecificElementToKind(candidate, targetKind, true);
+  }
+
+  /**
+   * Kiểm tra xem trang SPA vừa chuyển sang bước biểu mẫu mới (Multi-Step Wizard / Modal)
+   * trong vòng 90 giây sau khi người dùng vừa điền bước trước hay không.
+   */
+  function scheduleMultiStepCheck(): void {
+    if (isSubFrame || !lastFillSession || !state || !canRunOnCurrentPage()) return;
+    if (document.getElementById('panel-playground')) return;
+    if (Date.now() - lastFillSession.timestamp > 90_000) {
+      lastFillSession = null;
+      return;
+    }
+    if (multiStepTimerId !== null) window.clearTimeout(multiStepTimerId);
+    multiStepTimerId = window.setTimeout(() => {
+      multiStepTimerId = null;
+      if (!lastFillSession || !state || !canRunOnCurrentPage()) return;
+      if (Date.now() - lastFillSession.timestamp > 90_000) {
+        lastFillSession = null;
+        return;
+      }
+
+      const form = findPrimaryFormOnPage(collectAllCustomFields(state), getClassifyOptions());
+      if (!form || form.fields.length < 2) return;
+
+      const hasOverlap = form.fields.some((f) => lastFillSession?.filledElements.has(f.element));
+      if (hasOverlap) return;
+
+      const emptyFields = form.fields.filter((f) => !readElementValue(f.element).trim());
+      if (emptyFields.length < 2) return;
+
+      const stepSig = emptyFields
+        .map((f) => computeElementSelectorKey(f.element))
+        .sort()
+        .join('|');
+      if (stepSig === lastPromptedStepSignature) return;
+      lastPromptedStepSignature = stepSig;
+
+      const session = lastFillSession;
+      if (isAutoFillOnLoadEnabled(state, window.location.hostname)) {
+        const filled = fillFormProgrammatically(session.mode, session.profileId);
+        if (filled > 0) {
+          ui.showToast(`Tự điền tiếp bước mới (${filled} ô · ${session.label})`);
+        }
+        return;
+      }
+
+      ui.showActionToast(
+        `Phát hiện bước tiếp theo (${emptyFields.length} ô trống)`,
+        `Điền tiếp "${session.label}"`,
+        () => {
+          fillFormProgrammatically(session.mode, session.profileId);
+        },
+        7200,
+      );
+    }, 420);
+  }
+
+  function evaluateAndPromptSubmittedFields(
+    captured: Partial<Record<StandardFieldKind, string>>,
+  ): void {
+    if (isSubFrame || !state || !state.settings.promptSaveOnSubmit || !canRunOnCurrentPage()) {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastSubmitPromptAt < 1500) return;
+
+    const diff = evaluateSubmittedFieldsDiff(captured, state.profiles, window.location.hostname);
+    if (diff.action === 'none') return;
+    lastSubmitPromptAt = now;
+
+    const lang = state.settings.uiLanguage;
+    if (diff.action === 'update') {
+      const targetId = diff.targetProfile.id;
+      const targetName = diff.targetProfile.name;
+      const merged = diff.mergedFields;
+      ui.showActionToast(
+        tr(lang, `Phát hiện ${diff.changedCount} thông tin mới`, `Detected ${diff.changedCount} updated fields`),
+        tr(lang, `Cập nhật "${targetName}"`, `Update "${targetName}"`),
+        () => {
+          if (!state) return;
+          const nextProfiles = state.profiles.map((p) =>
+            p.id === targetId ? { ...p, fields: merged, updatedAt: Date.now() } : p,
+          );
+          void saveState({ ...state, profiles: nextProfiles }).then((saved) => {
+            state = saved;
+            ui.showToast(
+              tr(
+                saved.settings.uiLanguage,
+                `Đã cập nhật ${diff.changedCount} trường vào "${targetName}"`,
+                `Updated ${diff.changedCount} fields in "${targetName}"`,
+              ),
+            );
+          });
+        },
+      );
+    } else if (diff.action === 'create') {
+      const cleanHost = normalizeDomain(window.location.hostname);
+      const isLocal = !cleanHost || cleanHost === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(cleanHost);
+      ui.showActionToast(
+        tr(
+          lang,
+          `Lưu ${diff.fieldCount} trường vừa nhập thành hồ sơ?`,
+          `Save ${diff.fieldCount} submitted fields as a new profile?`,
+        ),
+        tr(lang, 'Lưu hồ sơ mới', 'Save new profile'),
+        () => {
+          if (!state) return;
+          const created: Profile = {
+            id: `profile-sub-${Date.now()}`,
+            name: diff.suggestedName,
+            subtitle: isLocal ? 'Tự lưu sau khi gửi biểu mẫu' : `Tự lưu từ ${cleanHost}`,
+            isDefault: false,
+            preferredDomains: isLocal ? [] : [cleanHost],
+            fields: diff.fields,
+            customFields: [],
+            updatedAt: Date.now(),
+          };
+          void saveState({ ...state, profiles: [...state.profiles, created] }).then((saved) => {
+            state = saved;
+            ui.showToast(`Đã lưu hồ sơ "${created.name}" (${diff.fieldCount} trường)`);
+            window.__AFB_PLAYGROUND_HOOK__?.onCapture?.(created.name, diff.fieldCount);
+          });
+        },
+      );
+    }
   }
 
   function runAutoFillOnPageLoadIfEnabled(): void {
@@ -217,16 +463,12 @@ function bootstrapContentEngine(): void {
 
       // Chỉ điền các ô đang trống để không ghi đè nội dung người dùng đã nhập sẵn
       const allAssignments = buildProfileAssignments(form, profile, 'form', hostname);
-      const emptyOnly = allAssignments.filter((item) => {
-        const cur =
-          item.field.element instanceof HTMLButtonElement
-            ? item.field.element.dataset.value ?? ''
-            : item.field.element.value;
-        return cur.trim().length === 0;
-      });
+      const emptyOnly = filterEmptyFieldAssignments(allAssignments);
       if (emptyOnly.length === 0) return;
 
       const snapshot = applyFillAssignments(emptyOnly);
+      const radioSnap = applyGenderRadioInContainer(form.container, profile.fields.gender);
+      if (radioSnap.length > 0) snapshot.push(...radioSnap);
       ui.showToast(`Tự động điền ${emptyOnly.length} ô khi mở trang (${profile.name})`, snapshot);
     }, 320);
   }
@@ -536,6 +778,11 @@ function bootstrapContentEngine(): void {
           window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, 'Dữ liệu mẫu FakeXYZ');
         },
       });
+      recordFillSession(
+        'sample',
+        'Dữ liệu mẫu FakeXYZ',
+        assignments.map((a) => a.field.element),
+      );
       ui.closePopover();
       if (!isSubFrame) {
         ui.showToast(`Đã điền ${assignments.length} ô dữ liệu mẫu FakeXYZ`, snapshot);
@@ -552,10 +799,17 @@ function bootstrapContentEngine(): void {
       state.profiles[0];
     if (!profile) return 0;
 
-    const assignments = buildProfileAssignments(form, profile, 'form');
+    const rawAssignments = buildProfileAssignments(form, profile, 'form', hostname);
+    const assignments = state.settings.preserveExistingValues
+      ? filterEmptyFieldAssignments(rawAssignments)
+      : rawAssignments;
     if (assignments.length === 0) {
       if (!isSubFrame) {
-        ui.showToast(`Hồ sơ "${profile.name}" chưa có dữ liệu khớp biểu mẫu này`);
+        ui.showToast(
+          rawAssignments.length > 0
+            ? 'Các ô trong biểu mẫu đều đã có dữ liệu (đang bật giữ nguyên ô đã nhập)'
+            : `Hồ sơ "${profile.name}" chưa có dữ liệu khớp biểu mẫu này`,
+        );
       }
       return 0;
     }
@@ -564,9 +818,24 @@ function bootstrapContentEngine(): void {
         window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, profile.name);
       },
     });
+    const radioSnap = applyGenderRadioInContainer(form.container, profile.fields.gender);
+    if (radioSnap.length > 0) snapshot.push(...radioSnap);
+    recordFillSession(
+      'profile',
+      profile.name,
+      assignments.map((a) => a.field.element),
+      profile.id,
+    );
     ui.closePopover();
     if (!isSubFrame) {
-      ui.showToast(`Đã điền ${assignments.length} ô từ "${profile.name}"`, snapshot);
+      ui.showToast(
+        tr(
+          state.settings.uiLanguage,
+          `Đã điền ${assignments.length} ô từ "${profile.name}"`,
+          `Filled ${assignments.length} fields from "${profile.name}"`,
+        ),
+        snapshot,
+      );
     }
     window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, profile.name);
     return assignments.length;
@@ -582,7 +851,11 @@ function bootstrapContentEngine(): void {
     true,
   );
 
-  // Mở lại menu nếu người dùng bấm lại vào ô input vốn đã đang focus
+  // Mở lại menu nếu người dùng bấm lại vào ô input vốn đã đang focus,
+  // đồng thời hỗ trợ SPA Soft-Submit Detector cho các nút bấm không nằm trong thẻ <form> truyền thống
+  const SPA_SUBMIT_TEXT_RE =
+    /^(?:dang ky|hoan tat|luu thong tin|xac nhan|tiep tuc|gui don|gui thong tin|sign up|register|complete|continue|submit|save profile)\b/i;
+
   document.addEventListener(
     'click',
     (event) => {
@@ -590,7 +863,28 @@ function bootstrapContentEngine(): void {
       const target = resolveEventTargetElement(event);
       if (target && target === activeElement && !ui.isOpen() && state?.settings.autoPopupOnFocus) {
         handleFocusOrActivate(target, true);
+        return;
       }
+
+      if (isSubFrame || !state || !state.settings.promptSaveOnSubmit || !canRunOnCurrentPage()) {
+        return;
+      }
+      const btn = target?.closest<HTMLElement>('button, [role="button"]');
+      if (!btn || btn.closest('[data-afb-ignore="true"]')) return;
+      // Nút submit gốc trong <form> đã được bắt bởi sự kiện submit chính thức
+      if (btn instanceof HTMLButtonElement && btn.type === 'submit' && btn.closest('form')) {
+        return;
+      }
+      const labelNorm = removeVietnameseDiacritics(btn.textContent ?? '').trim();
+      if (!labelNorm || labelNorm.length > 40 || !SPA_SUBMIT_TEXT_RE.test(labelNorm)) {
+        return;
+      }
+      const scope =
+        btn.closest<HTMLElement>('form, [role="dialog"], [aria-modal="true"], .afb-form-scope, .modal') ??
+        (activeElement && activeElement.isConnected ? resolveFormContainer(activeElement) : null);
+      if (!scope) return;
+      const captured = captureFilledFieldsFromContainer(scope, collectAllCustomFields(state));
+      evaluateAndPromptSubmittedFields(captured);
     },
     true,
   );
@@ -616,7 +910,7 @@ function bootstrapContentEngine(): void {
       if (!target || !isElementFillable(target)) return;
       if (target.closest('[data-afb-ignore="true"]')) return;
 
-      const currentVal = target instanceof HTMLButtonElement ? target.dataset.value ?? '' : target.value;
+      const currentVal = readElementValue(target);
       const slashTrigger = extractSlashTrigger(currentVal);
       if (slashTrigger) {
         activeElement = target;
@@ -640,6 +934,14 @@ function bootstrapContentEngine(): void {
   document.addEventListener(
     'keydown',
     (event) => {
+      // Phím tắt nội trang Alt+Shift+I bật/tắt chế độ X-Ray soi nhận diện các trường trên trang
+      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'i') {
+        if (!isSubFrame && state) {
+          event.preventDefault();
+          toggleXrayInspector();
+          return;
+        }
+      }
       // Phím tắt nội trang Alt+K bật bảng chèn nhanh Slash Palette ngay cả khi không bấm từ Background command
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
         const target = resolveEventTargetElement(event) ?? document.activeElement;
@@ -649,7 +951,7 @@ function bootstrapContentEngine(): void {
           return;
         }
       }
-      if (ui.isOpen()) {
+      if (ui.isOpen() || ui.isXrayActive()) {
         ui.handleKeyDown(event);
       }
     },
@@ -672,15 +974,16 @@ function bootstrapContentEngine(): void {
   window.addEventListener('scroll', scheduleReposition, true);
   window.addEventListener('resize', scheduleReposition);
 
-  // Theo dõi khi modal đóng, tab bị ẩn (thuộc tính hidden/style) hoặc ô đang focus biến mất khỏi DOM
+  // Theo dõi khi modal đóng, tab bị ẩn (thuộc tính hidden/style), bước mới SPA mount hoặc ô đang focus biến mất
   const observer = new MutationObserver(() => {
     if (activeElement && (!activeElement.isConnected || !isElementFillable(activeElement))) {
       activeElement = null;
       ui.detach();
-    } else if (ui.isOpen()) {
+    } else if (ui.isOpen() || ui.isXrayActive()) {
       scheduleReposition();
     }
     scheduleBadgeReport();
+    scheduleMultiStepCheck();
   });
   observer.observe(document.documentElement, {
     childList: true,
@@ -701,6 +1004,22 @@ function bootstrapContentEngine(): void {
           ui.detach();
         }
       }, 60);
+    },
+    true,
+  );
+
+  // Lắng nghe submit biểu mẫu để phát hiện thông tin mới / cập nhật và hiện thanh hỏi lưu 1 chạm (kiểu Chrome)
+  document.addEventListener(
+    'submit',
+    (event) => {
+      if (isSubFrame || !state || !state.settings.promptSaveOnSubmit || !canRunOnCurrentPage()) {
+        return;
+      }
+      const targetForm = event.target instanceof HTMLFormElement ? event.target : null;
+      if (!targetForm || targetForm.closest('[data-afb-ignore="true"]')) return;
+
+      const captured = captureFilledFieldsFromContainer(targetForm, collectAllCustomFields(state));
+      evaluateAndPromptSubmittedFields(captured);
     },
     true,
   );
@@ -798,6 +1117,19 @@ function bootstrapContentEngine(): void {
         return true;
       }
 
+      if (message.type === 'CLEAR_ACTIVE_FORM') {
+        const cleared = clearFormWithUndo();
+        sendResponse({ ok: cleared > 0, cleared });
+        return false;
+      }
+
+      if (message.type === 'TOGGLE_XRAY_MODE') {
+        if (isSubFrame) return undefined;
+        const active = toggleXrayInspector();
+        sendResponse({ ok: true, active });
+        return false;
+      }
+
       if (message.type === 'CAPTURE_ACTIVE_FORM') {
         if (isSubFrame) return undefined;
         void captureFormAsProfile(undefined, message.profileName).then((res) => sendResponse(res));
@@ -826,6 +1158,7 @@ function bootstrapContentEngine(): void {
           fillableCount: form ? form.fields.length : 0,
           hasPaymentFields: Boolean(form && form.fields.some((f) => isPaymentFieldKind(f.kind))),
           isDisabledOnDomain: state ? isDomainDisabled(state, window.location.hostname) : false,
+          xrayActive: ui.isXrayActive(),
         };
         sendResponse(response);
         return false;

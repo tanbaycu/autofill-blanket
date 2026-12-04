@@ -1,4 +1,7 @@
 import { generateSamplePersona } from '../shared/generator.js';
+import { applySelectorTranslations, POPUP_TRANSLATIONS, tr } from '../shared/i18n.js';
+import { expandDynamicMacros } from '../shared/macroEngine.js';
+import { buildPresetSandboxCard } from '../shared/paymentGenerator.js';
 import {
   isAutoFillOnLoadEnabled,
   isDomainDisabled,
@@ -24,6 +27,7 @@ import {
 } from '../shared/uiControls.js';
 
 const globalSwitchBtn = document.getElementById('global-enabled') as HTMLButtonElement;
+const popupLangToggleBtn = document.getElementById('popup-lang-toggle') as HTMLButtonElement;
 const siteSwitchBtn = document.getElementById('site-enabled') as HTMLButtonElement;
 const siteAutoLoadSwitchBtn = document.getElementById('site-autoload-enabled') as HTMLButtonElement;
 const siteHostnameEl = document.getElementById('site-hostname') as HTMLSpanElement;
@@ -33,9 +37,12 @@ const fillDefaultBtn = document.getElementById('btn-fill-default') as HTMLButton
 const fillSampleBtn = document.getElementById('btn-fill-sample') as HTMLButtonElement;
 const aiFillBtn = document.getElementById('btn-ai-fill') as HTMLButtonElement;
 const aiFillLabelEl = document.getElementById('btn-ai-fill-label') as HTMLSpanElement;
+const toggleXrayBtn = document.getElementById('btn-toggle-xray') as HTMLButtonElement;
+const toggleXrayLabelEl = document.getElementById('btn-toggle-xray-label') as HTMLSpanElement;
 const captureFormBtn = document.getElementById('btn-capture-form') as HTMLButtonElement;
 const profileListEl = document.getElementById('profile-list') as HTMLDivElement;
 const profileCountEl = document.getElementById('profile-count') as HTMLSpanElement;
+const quickCopyChipsEl = document.getElementById('quick-copy-chips') as HTMLDivElement;
 const openStudioBtn = document.getElementById('btn-open-studio') as HTMLButtonElement;
 const regionPills = Array.from(document.querySelectorAll<HTMLButtonElement>('.region-pill'));
 
@@ -43,6 +50,8 @@ let state: ExtensionState;
 let activeTabId: number | null = null;
 let currentHostname = '';
 let pageHasPaymentFields = false;
+let lastPageStatus: PageStatusResponse | null = null;
+let isSupportedWebTab = true;
 
 const CHECK_ICON_SVG =
   '<svg class="profile-row-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -59,18 +68,147 @@ async function sendTabMessage<T>(message: ExtensionMessage): Promise<T | null> {
 }
 
 function syncSiteBadge(isActiveOnSite: boolean): void {
+  const lang = state.settings.uiLanguage;
+  if (!isSupportedWebTab) {
+    siteBadgeEl.className = 'ui-badge ui-badge-neutral';
+    siteBadgeEl.textContent = tr(lang, 'Không hỗ trợ', 'Unsupported');
+    return;
+  }
   if (!state.settings.enabled) {
     siteBadgeEl.className = 'ui-badge ui-badge-neutral';
-    siteBadgeEl.textContent = 'Đã tắt';
+    siteBadgeEl.textContent = tr(lang, 'Đã tắt', 'Off');
     return;
   }
   if (isActiveOnSite) {
     siteBadgeEl.className = 'ui-badge ui-badge-success';
-    siteBadgeEl.textContent = 'Đang bật';
+    siteBadgeEl.textContent = tr(lang, 'Đang bật', 'Active');
   } else {
     siteBadgeEl.className = 'ui-badge ui-badge-neutral';
-    siteBadgeEl.textContent = 'Tạm tắt';
+    siteBadgeEl.textContent = tr(lang, 'Tạm tắt', 'Muted');
   }
+}
+
+function syncPopupSiteText(): void {
+  const lang = state.settings.uiLanguage;
+  if (!isSupportedWebTab) {
+    siteHostnameEl.textContent = tr(lang, 'Trang hệ thống trình duyệt', 'Browser internal page');
+    siteStatusEl.textContent = tr(
+      lang,
+      'Chỉ hoạt động trên trang web http/https',
+      'Available on http/https websites only',
+    );
+    return;
+  }
+  if (activeTabId === null) {
+    siteStatusEl.textContent = tr(
+      lang,
+      'Phát hiện 4 ô có thể điền (chế độ xem trước)',
+      '4 fillable fields detected (preview mode)',
+    );
+    return;
+  }
+  if (lastPageStatus) {
+    if (lastPageStatus.xrayActive) {
+      toggleXrayLabelEl.textContent = tr(
+        lang,
+        'Tắt chế độ soi X-Ray trên trang',
+        'Disable page X-Ray inspector',
+      );
+    }
+    if (lastPageStatus.fillableCount > 0) {
+      siteStatusEl.textContent = pageHasPaymentFields
+        ? tr(
+            lang,
+            `Phát hiện ${lastPageStatus.fillableCount} ô (gồm thẻ kiểm thử FakeXYZ)`,
+            `${lastPageStatus.fillableCount} fields detected (incl. FakeXYZ cards)`,
+          )
+        : tr(
+            lang,
+            `Phát hiện ${lastPageStatus.fillableCount} ô có thể điền`,
+            `${lastPageStatus.fillableCount} fillable fields detected`,
+          );
+    } else {
+      siteStatusEl.textContent = tr(
+        lang,
+        'Chưa thấy biểu mẫu hiển thị',
+        'No visible form detected yet',
+      );
+    }
+  } else {
+    siteStatusEl.textContent = tr(
+      lang,
+      'Tải lại trang để kích hoạt tiện ích',
+      'Reload page to activate extension',
+    );
+  }
+}
+
+function applyPopupLanguage(): void {
+  const lang = state.settings.uiLanguage;
+  document.documentElement.lang = lang;
+  popupLangToggleBtn.textContent = lang === 'en' ? 'VI' : 'EN';
+  applySelectorTranslations(document, lang, POPUP_TRANSLATIONS);
+  syncRegionPills();
+  syncSiteBadge(state.settings.enabled && !isDomainDisabled(state, currentHostname));
+  syncPopupSiteText();
+  renderProfiles();
+}
+
+function renderQuickCopyVault(): void {
+  const lang = state.settings.uiLanguage;
+  const activeProfile =
+    state.profiles.find((p) => isDomainMatchedForProfile(p, currentHostname)) ??
+    state.profiles.find((p) => p.isDefault) ??
+    state.profiles[0];
+  const expand = (val?: string) => expandDynamicMacros((val ?? '').trim(), currentHostname);
+
+  const entries: Array<{ label: string; value: string }> = [];
+  if (activeProfile) {
+    const email = expand(activeProfile.fields.email);
+    const phone = expand(activeProfile.fields.phone);
+    const fullAddr = [
+      expand(activeProfile.fields.address),
+      expand(activeProfile.fields.ward),
+      expand(activeProfile.fields.district),
+      expand(activeProfile.fields.city),
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const taxId = expand(activeProfile.fields.taxId);
+    const identityId = expand(activeProfile.fields.identityId);
+
+    if (email) entries.push({ label: 'Email', value: email });
+    if (phone) entries.push({ label: tr(lang, 'SĐT', 'Phone'), value: phone });
+    if (fullAddr) entries.push({ label: tr(lang, 'Địa chỉ', 'Address'), value: fullAddr });
+    if (taxId) entries.push({ label: tr(lang, 'MST', 'Tax ID'), value: taxId });
+    if (identityId) entries.push({ label: tr(lang, 'CCCD', 'ID No.'), value: identityId });
+  }
+  if (state.sampleSettings.enablePaymentSandbox) {
+    const visa = buildPresetSandboxCard('visa', activeProfile?.fields.fullName);
+    entries.push({ label: tr(lang, 'Thẻ 4242', 'Card 4242'), value: visa.formattedNumber });
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const item of entries) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'quick-copy-chip';
+    chip.textContent = item.label;
+    chip.title = `${tr(lang, 'Sao chép', 'Copy')}: ${item.value}`;
+    chip.addEventListener('click', () => {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(item.value).catch(() => {});
+      }
+      chip.dataset.copied = 'true';
+      chip.textContent = tr(lang, 'Đã chép', 'Copied');
+      window.setTimeout(() => {
+        delete chip.dataset.copied;
+        chip.textContent = item.label;
+      }, 1100);
+    });
+    frag.appendChild(chip);
+  }
+  quickCopyChipsEl.replaceChildren(frag);
 }
 
 function renderProfiles(): void {
@@ -78,10 +216,11 @@ function renderProfiles(): void {
   const fragment = document.createDocumentFragment();
 
   for (const profile of state.profiles) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
+    const isPinned = Boolean(currentHostname && isDomainMatchedForProfile(profile, currentHostname));
+    const btn = document.createElement('div');
     btn.className = 'profile-row';
     btn.setAttribute('role', 'radio');
+    btn.setAttribute('tabindex', '0');
     btn.setAttribute('aria-checked', String(profile.isDefault));
 
     const avatar = createAvatarElement(
@@ -102,50 +241,93 @@ function renderProfiles(): void {
     name.textContent = profile.name;
     nameLine.appendChild(name);
 
-    if (currentHostname && isDomainMatchedForProfile(profile, currentHostname)) {
-      const tag = document.createElement('span');
-      tag.className = 'profile-domain-tag';
-      tag.textContent = 'Theo trang';
-      nameLine.appendChild(tag);
-    }
-
     const emailText = profile.fields.email || profile.fields.username || 'Chưa có thông tin';
     const sub = createSmartEmailElement(emailText);
 
     info.append(nameLine, sub);
     btn.append(avatar, info);
+
+    if (currentHostname) {
+      const lang = state.settings.uiLanguage;
+      const pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'profile-pin-btn';
+      pinBtn.setAttribute('aria-pressed', String(isPinned));
+      pinBtn.title = isPinned
+        ? tr(lang, `Bỏ ghim khỏi ${currentHostname}`, `Unpin from ${currentHostname}`)
+        : tr(lang, `Ghim ưu tiên hồ sơ này trên ${currentHostname}`, `Pin this profile to ${currentHostname}`);
+      pinBtn.textContent = isPinned ? tr(lang, 'Đã ghim', 'Pinned') : tr(lang, 'Ghim', 'Pin');
+      pinBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const cleanHost = normalizeDomain(currentHostname);
+        const existing = new Set((profile.preferredDomains ?? []).map(normalizeDomain));
+        if (isPinned) {
+          existing.delete(cleanHost);
+        } else {
+          existing.add(cleanHost);
+        }
+        state.profiles = state.profiles.map((p) =>
+          p.id === profile.id ? { ...p, preferredDomains: Array.from(existing) } : p,
+        );
+        state = await saveState(state);
+        renderProfiles();
+      });
+      btn.appendChild(pinBtn);
+    }
+
     btn.insertAdjacentHTML('beforeend', CHECK_ICON_SVG);
 
-    btn.addEventListener('click', async () => {
+    const selectProfile = async () => {
       state.profiles = state.profiles.map((p) => ({
         ...p,
         isDefault: p.id === profile.id,
       }));
       state = await saveState(state);
       renderProfiles();
+    };
+
+    btn.addEventListener('click', () => {
+      void selectProfile();
+    });
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        void selectProfile();
+      }
     });
 
     fragment.appendChild(btn);
   }
 
   profileListEl.replaceChildren(fragment);
+  renderQuickCopyVault();
 }
 
 function syncRegionPills(): void {
+  const lang = state.settings.uiLanguage;
   const activeLocale = state.sampleSettings.locale === 'en' ? 'us' : state.sampleSettings.locale;
   for (const pill of regionPills) {
     pill.setAttribute('aria-checked', String(pill.dataset.locale === activeLocale));
   }
   aiFillLabelEl.textContent = state.aiSettings.enabled
-    ? `Điền bằng AI Vision (${state.aiSettings.model})`
-    : 'Cấu hình AI Vision (Đọc giao diện)';
+    ? tr(
+        lang,
+        `Điền bằng AI Vision (${state.aiSettings.model})`,
+        `Fill with AI Vision (${state.aiSettings.model})`,
+      )
+    : tr(lang, 'Cấu hình AI Vision (Đọc giao diện)', 'Configure AI Vision (Page Context)');
 }
 
 async function init(): Promise<void> {
   initScrollbarAutohide();
   state = await loadState();
   applyDocumentTheme(state.settings.theme);
-  syncRegionPills();
+
+  popupLangToggleBtn.addEventListener('click', async () => {
+    state.settings.uiLanguage = state.settings.uiLanguage === 'en' ? 'vi' : 'en';
+    state = await saveState(state);
+    applyPopupLanguage();
+  });
 
   for (const pill of regionPills) {
     pill.addEventListener('click', async () => {
@@ -186,38 +368,27 @@ async function init(): Promise<void> {
       siteSwitch.setChecked(isEnabledOnSite);
       siteAutoLoadSwitch.setChecked(isAutoFillOnLoadEnabled(state, currentHostname));
       syncSiteBadge(isEnabledOnSite);
+      renderProfiles();
 
       const pageStatus = await sendTabMessage<PageStatusResponse>({ type: 'GET_PAGE_STATUS' });
-      if (pageStatus) {
-        pageHasPaymentFields = Boolean(pageStatus.hasPaymentFields);
-        if (pageStatus.fillableCount > 0) {
-          siteStatusEl.textContent = pageHasPaymentFields
-            ? `Phát hiện ${pageStatus.fillableCount} ô (gồm thẻ kiểm thử FakeXYZ)`
-            : `Phát hiện ${pageStatus.fillableCount} ô có thể điền`;
-        } else {
-          siteStatusEl.textContent = 'Chưa thấy biểu mẫu hiển thị';
-        }
-      } else {
-        siteStatusEl.textContent = 'Tải lại trang để kích hoạt tiện ích';
-      }
+      lastPageStatus = pageStatus;
+      pageHasPaymentFields = Boolean(pageStatus?.hasPaymentFields);
+      applyPopupLanguage();
     } else {
-      siteHostnameEl.textContent = 'Trang hệ thống trình duyệt';
-      siteStatusEl.textContent = 'Chỉ hoạt động trên trang web http/https';
-      siteBadgeEl.className = 'ui-badge ui-badge-neutral';
-      siteBadgeEl.textContent = 'Không hỗ trợ';
+      isSupportedWebTab = false;
       siteSwitchBtn.disabled = true;
       siteAutoLoadSwitchBtn.disabled = true;
       fillDefaultBtn.disabled = true;
       fillSampleBtn.disabled = true;
+      toggleXrayBtn.disabled = true;
       captureFormBtn.disabled = true;
+      applyPopupLanguage();
     }
   } else {
     currentHostname = 'all4vn.id.vn';
     siteHostnameEl.textContent = currentHostname;
-    siteStatusEl.textContent = 'Phát hiện 4 ô có thể điền (chế độ xem trước)';
     siteAutoLoadSwitch.setChecked(isAutoFillOnLoadEnabled(state, currentHostname));
-    syncSiteBadge(state.settings.enabled);
-    renderProfiles();
+    applyPopupLanguage();
   }
 
   globalSwitch.setChecked(state.settings.enabled);
@@ -252,6 +423,11 @@ async function init(): Promise<void> {
       return;
     }
     await sendTabMessage({ type: 'AI_FILL_TRIGGER' });
+    window.close();
+  });
+
+  toggleXrayBtn.addEventListener('click', async () => {
+    await sendTabMessage({ type: 'TOGGLE_XRAY_MODE' });
     window.close();
   });
 

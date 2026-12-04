@@ -8,6 +8,18 @@ import {
 import { classifyElement, extractElementSignals, isElementFillable } from '../detector/fieldClassifier.js';
 import { isExplicitNewPasswordSignal } from '../detector/fieldPatterns.js';
 import { DEFAULT_STATE, FIELD_LABELS_VI } from '../shared/constants.js';
+import {
+  decryptVaultToState,
+  encryptStateToVault,
+  isEncryptedVaultPayload,
+  mergeExtensionStates,
+} from '../shared/cryptoVault.js';
+import {
+  applySelectorTranslations,
+  getFieldLabel,
+  STUDIO_TRANSLATIONS,
+  tr,
+} from '../shared/i18n.js';
 import { buildDomainEmailAlias, generateSamplePersona } from '../shared/generator.js';
 import {
   SMART_PASTE_DEMO_SAMPLE,
@@ -30,6 +42,7 @@ import type {
   Profile,
   SampleLocale,
   StandardFieldKind,
+  UILanguage,
 } from '../shared/types.js';
 import {
   applyDocumentTheme,
@@ -49,12 +62,20 @@ import {
   renderPlaygroundForm,
 } from './playgroundForms.js';
 
-const TAB_TITLES: Record<string, string> = {
+const TAB_TITLES_VI: Record<string, string> = {
   playground: 'Phòng thử nghiệm',
   profiles: 'Hồ sơ cá nhân',
   samples: 'Dữ liệu mẫu',
   ai: 'AI Vision & Đọc ngữ cảnh',
   domains: 'Ngoại lệ & Sao lưu',
+};
+
+const TAB_TITLES_EN: Record<string, string> = {
+  playground: 'Playground',
+  profiles: 'Profiles',
+  samples: 'Sample Data',
+  ai: 'AI Vision & Context',
+  domains: 'Settings & Vault',
 };
 
 const SUN_ICON_SVG =
@@ -90,6 +111,7 @@ const sidebarExportBtn = document.getElementById('btn-sidebar-export') as HTMLBu
 const sidebarGuideBtn = document.getElementById('btn-sidebar-guide') as HTMLButtonElement;
 
 const headerResetBtn = document.getElementById('btn-header-reset') as HTMLButtonElement;
+const headerLangBtn = document.getElementById('btn-lang-toggle') as HTMLButtonElement;
 const headerThemeBtn = document.getElementById('btn-theme-toggle') as HTMLButtonElement;
 const themeToggleIcon = document.getElementById('theme-toggle-icon') as unknown as SVGSVGElement;
 const headerSampleBtn = document.getElementById('btn-header-sample') as HTMLButtonElement;
@@ -99,6 +121,7 @@ const headerProfileAvatarSlot = document.getElementById('header-profile-avatar')
 const allNavButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-tab]'));
 const viewPanels = Array.from(document.querySelectorAll<HTMLElement>('.view-panel'));
 const themeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.theme-btn'));
+const langChoiceButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.lang-choice-btn'));
 
 // Credor Hero & Playground DOM
 const heroMetricValueEl = document.getElementById('hero-metric-value') as HTMLDivElement;
@@ -158,6 +181,8 @@ const cfgSymbolsBtn = document.getElementById('cfg-symbols') as HTMLButtonElemen
 const cfgCopyPwdBtn = document.getElementById('cfg-copy-pwd') as HTMLButtonElement;
 const cfgAutoPopupBtn = document.getElementById('cfg-auto-popup') as HTMLButtonElement;
 const cfgInlineIconBtn = document.getElementById('cfg-inline-icon') as HTMLButtonElement;
+const cfgPreserveExistingBtn = document.getElementById('cfg-preserve-existing') as HTMLButtonElement;
+const cfgPromptSubmitBtn = document.getElementById('cfg-prompt-submit') as HTMLButtonElement;
 const cfgFillModeMount = document.getElementById('cfg-fill-mode-mount') as HTMLDivElement;
 const settingsStatusEl = document.getElementById('settings-save-status') as HTMLParagraphElement;
 const rerollPreviewBtn = document.getElementById('btn-reroll-preview') as HTMLButtonElement;
@@ -189,10 +214,16 @@ const domainInput = document.getElementById('domain-input') as HTMLInputElement;
 const addDomainBtn = document.getElementById('btn-add-domain') as HTMLButtonElement;
 const domainsListEl = document.getElementById('disabled-domains-list') as HTMLDivElement;
 const exportJsonBtn = document.getElementById('btn-export-json') as HTMLButtonElement;
+const exportEncryptedBtn = document.getElementById('btn-export-encrypted') as HTMLButtonElement;
 const importJsonBtn = document.getElementById('btn-import-json') as HTMLButtonElement;
+const vaultPassphraseInput = document.getElementById('vault-passphrase') as HTMLInputElement;
+const toggleVaultPwdBtn = document.getElementById('btn-toggle-vault-pwd') as HTMLButtonElement;
+const importModeButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.import-mode-btn'));
 const resetAllBtn = document.getElementById('btn-reset-all') as HTMLButtonElement;
 const backupStatusEl = document.getElementById('backup-status') as HTMLParagraphElement;
 const installGuideBox = document.getElementById('install-guide-box') as HTMLDivElement;
+
+let importModeChoice: 'merge' | 'replace' = 'merge';
 
 let localeSelectCtrl: CustomSelectController | null = null;
 let cardBrandSelectCtrl: CustomSelectController | null = null;
@@ -204,6 +235,8 @@ let symbolsSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let copyPwdSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let autoPopupSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let inlineIconSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
+let preserveExistingSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
+let promptSubmitSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let aiEnabledSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let aiVisionSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let aiProfileSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
@@ -213,9 +246,14 @@ function countProfileFilledFields(profile: Profile): number {
   return stdCount + profile.customFields.filter((cf) => cf.value.trim().length > 0).length;
 }
 
+function getTabTitle(tabId: string): string {
+  const lang = state?.settings.uiLanguage ?? 'vi';
+  return (lang === 'en' ? TAB_TITLES_EN[tabId] : TAB_TITLES_VI[tabId]) ?? 'Autofill Blanket';
+}
+
 function switchTab(tabId: string): void {
   activeTab = tabId;
-  pageHeadingEl.textContent = TAB_TITLES[tabId] ?? 'Auto-Fill Blanket';
+  pageHeadingEl.textContent = getTabTitle(tabId);
   for (const btn of allNavButtons) {
     if (btn.dataset.tab === tabId) {
       btn.setAttribute('aria-current', 'page');
@@ -228,6 +266,24 @@ function switchTab(tabId: string): void {
   }
   if (tabId === 'ai') {
     renderAIContextPreview();
+  }
+}
+
+function syncLanguageUI(lang: UILanguage, remountPlayground = true): void {
+  document.documentElement.lang = lang;
+  headerLangBtn.textContent = lang === 'en' ? 'VI' : 'EN';
+  for (const btn of langChoiceButtons) {
+    btn.setAttribute('aria-checked', String(btn.dataset.langChoice === lang));
+  }
+  applySelectorTranslations(document, lang, STUDIO_TRANSLATIONS);
+  pageHeadingEl.textContent = getTabTitle(activeTab);
+  syncHeaderAndHeroMetrics();
+  renderHeroPastelCards();
+  renderProfileStrip();
+  if (remountPlayground && playgroundHandle) {
+    mountPlayground(activePlaygroundForm);
+  } else {
+    renderInspector();
   }
 }
 
@@ -255,12 +311,17 @@ function syncThemeSwitcherUI(theme: ExtensionSettings['theme']): void {
 }
 
 function syncHeaderAndHeroMetrics(): void {
+  const lang = state.settings.uiLanguage;
   const def = getDefaultProfile();
   sidebarProfileCountEl.textContent = String(state.profiles.length);
 
   if (def) {
     const fieldCount = countProfileFilledFields(def);
-    heroMetricValueEl.textContent = `${state.profiles.length} hồ sơ · ${fieldCount} trường`;
+    heroMetricValueEl.textContent = tr(
+      lang,
+      `${state.profiles.length} hồ sơ · ${fieldCount} trường`,
+      `${state.profiles.length} profiles · ${fieldCount} fields`,
+    );
     const av = createAvatarElement(
       def.id,
       def.fields.fullName || def.name,
@@ -268,12 +329,18 @@ function syncHeaderAndHeroMetrics(): void {
       'sm',
     );
     headerProfileAvatarSlot.replaceChildren(av);
-    headerProfileBtn.title = `Hồ sơ mặc định: ${def.name}`;
+    headerProfileBtn.title = tr(lang, `Hồ sơ mặc định: ${def.name}`, `Default profile: ${def.name}`);
   }
 
-  railPwdLenEl.textContent = `${state.sampleSettings.passwordLength} ký tự`;
+  railPwdLenEl.textContent = tr(
+    lang,
+    `${state.sampleSettings.passwordLength} ký tự`,
+    `${state.sampleSettings.passwordLength} chars`,
+  );
   const hasAlias = Boolean(buildDomainEmailAlias(state.sampleSettings.baseEmailForAlias, 'all4vn.id.vn'));
-  railAliasStatusEl.textContent = hasAlias ? 'Sẵn sàng' : 'Chưa đặt';
+  railAliasStatusEl.textContent = hasAlias
+    ? tr(lang, 'Sẵn sàng', 'Ready')
+    : tr(lang, 'Chưa đặt', 'Unset');
 }
 
 /**
@@ -310,7 +377,7 @@ function buildPastelProfileCard(
   if (profile.isDefault) {
     const tag = document.createElement('span');
     tag.className = 'pastel-card-tag';
-    tag.textContent = 'Mặc định';
+    tag.textContent = tr(state?.settings.uiLanguage, 'Mặc định', 'Default');
     top.appendChild(tag);
   }
 
@@ -480,10 +547,11 @@ function renderInspector(): void {
     }
     titleLine.append(name, arrow);
 
+    const lang = state.settings.uiLanguage;
     const val = document.createElement('span');
     val.className = 'inspector-val';
     if (!raw) {
-      val.textContent = meta.mode === 'skip' ? meta.reason : 'Đang trống';
+      val.textContent = meta.mode === 'skip' ? meta.reason : tr(lang, 'Đang trống', 'Empty');
     } else if (meta.isPassword) {
       val.textContent = '•'.repeat(Math.min(12, Math.max(8, raw.length)));
     } else {
@@ -497,13 +565,13 @@ function renderInspector(): void {
     status.className = 'tx-status';
     if (meta.mode === 'skip') {
       status.dataset.state = raw ? 'warn' : 'skip';
-      status.textContent = raw ? 'Tự nhập' : 'Bỏ qua';
+      status.textContent = raw ? tr(lang, 'Tự nhập', 'Manual') : tr(lang, 'Bỏ qua', 'Skipped');
     } else if (raw) {
       status.dataset.state = 'filled';
-      status.textContent = '+Đã điền';
+      status.textContent = tr(lang, '+Đã điền', '+Filled');
     } else {
       status.dataset.state = 'ready';
-      status.textContent = 'Sẵn sàng';
+      status.textContent = tr(lang, 'Sẵn sàng', 'Ready');
     }
     status.title = status.textContent;
 
@@ -515,17 +583,17 @@ function renderInspector(): void {
     if (liveDiag) {
       const kindText =
         liveDiag.kind === 'excluded'
-          ? 'Loại trừ bảo mật (excluded)'
+          ? tr(lang, 'Loại trừ bảo mật (excluded)', 'Security excluded')
           : liveDiag.kind === 'unknown'
-            ? 'Không xác định'
-            : `${FIELD_LABELS_VI[liveDiag.kind]} (${liveDiag.kind})`;
+            ? tr(lang, 'Không xác định', 'Unknown')
+            : `${getFieldLabel(liveDiag.kind, lang)} (${liveDiag.kind})`;
       const confPct = Math.round(liveDiag.confidence * 100);
       diagBox.innerHTML = `
-        <span><strong>Phân loại:</strong> ${kindText} · <strong>${confPct}%</strong></span>
-        <span><strong>Lý do:</strong> ${liveDiag.reason}</span>
+        <span><strong>${tr(lang, 'Phân loại:', 'Kind:')}</strong> ${kindText} · <strong>${confPct}%</strong></span>
+        <span><strong>${tr(lang, 'Lý do:', 'Rule:')}</strong> ${liveDiag.reason}</span>
       `;
     } else {
-      diagBox.textContent = `Quy tắc: ${meta.reason}`;
+      diagBox.textContent = `${tr(lang, 'Quy tắc:', 'Rule:')} ${meta.reason}`;
     }
 
     rowBtn.addEventListener('click', () => {
@@ -544,9 +612,14 @@ function mountPlayground(formId: PlaygroundFormId): void {
   playgroundHandle?.destroy();
   activePlaygroundForm = formId;
   expandedDiagFieldName = null;
-  playgroundHandle = renderPlaygroundForm(playgroundMount, formId, () => {
-    renderInspector();
-  });
+  playgroundHandle = renderPlaygroundForm(
+    playgroundMount,
+    formId,
+    () => {
+      renderInspector();
+    },
+    state?.settings.uiLanguage ?? 'vi',
+  );
   renderInspector();
   renderAIContextPreview();
 }
@@ -743,6 +816,8 @@ function syncSampleControlsFromState(): void {
   copyPwdSwitchCtrl?.setChecked(state.sampleSettings.autoCopyGeneratedPassword);
   autoPopupSwitchCtrl?.setChecked(state.settings.autoPopupOnFocus);
   inlineIconSwitchCtrl?.setChecked(state.settings.showInlineIcon);
+  preserveExistingSwitchCtrl?.setChecked(state.settings.preserveExistingValues);
+  promptSubmitSwitchCtrl?.setChecked(state.settings.promptSaveOnSubmit);
   fillModeSelectCtrl?.setValue(state.settings.fillModeDefault);
 }
 
@@ -988,10 +1063,12 @@ async function init(): Promise<void> {
   initScrollbarAutohide();
   state = await loadState();
   syncThemeSwitcherUI(state.settings.theme);
+  syncLanguageUI(state.settings.uiLanguage, false);
 
   // Khởi tạo các linh kiện custom (không dùng <select>, <input type="range">, checkbox gốc)
   attachPasswordEyeButton(pfPasswordInput, togglePwdBtn);
   attachPasswordEyeButton(cfgAiApiKey, toggleAiKeyBtn);
+  attachPasswordEyeButton(vaultPassphraseInput, toggleVaultPwdBtn);
 
   pwdQtyCtrl = createQuantityStepper({
     id: 'cfg-pwd-len-input',
@@ -1099,6 +1176,22 @@ async function init(): Promise<void> {
       void persistSettings();
     },
   );
+  preserveExistingSwitchCtrl = bindSwitch(
+    cfgPreserveExistingBtn,
+    state.settings.preserveExistingValues,
+    (checked) => {
+      state.settings.preserveExistingValues = checked;
+      void persistSettings();
+    },
+  );
+  promptSubmitSwitchCtrl = bindSwitch(
+    cfgPromptSubmitBtn,
+    state.settings.promptSaveOnSubmit,
+    (checked) => {
+      state.settings.promptSaveOnSubmit = checked;
+      void persistSettings();
+    },
+  );
 
   // Điều khiển tab AI Vision
   aiProviderSelectCtrl = createCustomSelect({
@@ -1114,10 +1207,10 @@ async function init(): Promise<void> {
       state.aiSettings.provider = nextProvider;
       if (nextProvider === 'gemini' && !state.aiSettings.baseUrl.includes('googleapis')) {
         state.aiSettings.baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
-        state.aiSettings.model = 'gemini-2.5-flash';
+        state.aiSettings.model = 'gemini-3-flash-preview';
       } else if (nextProvider === 'openai' && state.aiSettings.baseUrl.includes('googleapis')) {
         state.aiSettings.baseUrl = 'https://api.openai.com/v1';
-        state.aiSettings.model = 'gpt-4o-mini';
+        state.aiSettings.model = 'gpt-5-mini';
       }
       syncAIControlsFromState();
       void saveState(state).then((saved) => {
@@ -1168,7 +1261,7 @@ async function init(): Promise<void> {
   renderAIContextPreview();
 
   const initialHashTab = window.location.hash.replace(/^#/, '').trim();
-  if (initialHashTab && TAB_TITLES[initialHashTab]) {
+  if (initialHashTab && TAB_TITLES_VI[initialHashTab]) {
     switchTab(initialHashTab);
   }
 
@@ -1217,6 +1310,22 @@ async function init(): Promise<void> {
         detail: { container: playgroundHandle.formEl },
       }),
     );
+  });
+
+  headerLangBtn.addEventListener('click', async () => {
+    const nextLang: UILanguage = state.settings.uiLanguage === 'en' ? 'vi' : 'en';
+    state.settings.uiLanguage = nextLang;
+    syncLanguageUI(nextLang, true);
+    state = await saveState(state);
+  });
+
+  langChoiceButtons.forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const nextLang: UILanguage = btn.dataset.langChoice === 'en' ? 'en' : 'vi';
+      state.settings.uiLanguage = nextLang;
+      syncLanguageUI(nextLang, true);
+      state = await saveState(state);
+    });
   });
 
   headerThemeBtn.addEventListener('click', async () => {
@@ -1436,27 +1545,31 @@ async function init(): Promise<void> {
   aiPresetChips.forEach((chip) => {
     chip.addEventListener('click', () => {
       const preset = chip.dataset.aiPreset;
-      if (preset === 'gemini-2.5-flash') {
+      if (preset === 'gemini-3-flash') {
         state.aiSettings.provider = 'gemini';
-        state.aiSettings.model = 'gemini-2.5-flash';
+        state.aiSettings.model = 'gemini-3-flash-preview';
         state.aiSettings.baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
-      } else if (preset === 'gemini-2.0-flash') {
+      } else if (preset === 'gemini-3.1-pro') {
         state.aiSettings.provider = 'gemini';
-        state.aiSettings.model = 'gemini-2.0-flash';
+        state.aiSettings.model = 'gemini-3.1-pro-preview';
         state.aiSettings.baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
-      } else if (preset === 'gpt-4o-mini') {
+      } else if (preset === 'gpt-5-mini') {
         state.aiSettings.provider = 'openai';
-        state.aiSettings.model = 'gpt-4o-mini';
+        state.aiSettings.model = 'gpt-5-mini';
         state.aiSettings.baseUrl = 'https://api.openai.com/v1';
-      } else if (preset === 'ollama-vision') {
+      } else if (preset === 'qwen3-vl-local') {
         state.aiSettings.provider = 'openai';
-        state.aiSettings.model = 'llama3.2-vision';
+        state.aiSettings.model = 'qwen3-vl:8b';
         state.aiSettings.baseUrl = 'http://localhost:11434/v1';
       }
       syncAIControlsFromState();
       void saveState(state).then((saved) => {
         state = saved;
-        aiTestStatusEl.textContent = `Đã áp dụng preset ${state.aiSettings.model}.`;
+        aiTestStatusEl.textContent = tr(
+          state.settings.uiLanguage,
+          `Đã áp dụng preset ${state.aiSettings.model}.`,
+          `Applied preset ${state.aiSettings.model}.`,
+        );
         renderAIContextPreview();
       });
     });
@@ -1526,18 +1639,75 @@ async function init(): Promise<void> {
 
   exportJsonBtn.addEventListener('click', triggerJsonExport);
 
+  // Chế độ nhập sao lưu (Gộp thêm vs Ghi đè toàn bộ) & Xuất Vault mã hóa AES-256-GCM
+  for (const btn of importModeButtons) {
+    btn.addEventListener('click', () => {
+      importModeChoice = btn.dataset.importMode === 'replace' ? 'replace' : 'merge';
+      for (const item of importModeButtons) {
+        item.setAttribute('aria-checked', String(item.dataset.importMode === importModeChoice));
+      }
+    });
+  }
+
+  exportEncryptedBtn.addEventListener('click', async () => {
+    const pass = vaultPassphraseInput.value.trim();
+    if (pass.length < 4) {
+      backupStatusEl.textContent = 'Hãy nhập mật khẩu tối thiểu 4 ký tự vào ô Mật khẩu Vault AES-256 trước khi xuất.';
+      vaultPassphraseInput.focus();
+      return;
+    }
+    try {
+      const envelope = await encryptStateToVault(state, pass, true);
+      const blob = new Blob([JSON.stringify(envelope, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `auto-fill-blanket-vault-${new Date().toISOString().slice(0, 10)}.afbvault`;
+      link.click();
+      URL.revokeObjectURL(url);
+      backupStatusEl.textContent =
+        'Đã xuất tệp Vault mã hóa AES-256-GCM (.afbvault) an toàn (gồm toàn bộ hồ sơ và API Key).';
+    } catch (err) {
+      backupStatusEl.textContent =
+        err instanceof Error ? err.message : 'Không thể mã hóa tệp Vault lúc này.';
+    }
+  });
+
   // Tạo input file động trong bộ nhớ khi bấm để không giữ control gốc trên DOM (checklist.md)
   importJsonBtn.addEventListener('click', () => {
     const picker = document.createElement('input');
     picker.type = 'file';
-    picker.accept = 'application/json';
+    picker.accept = '.json,.afbvault,application/json';
     picker.addEventListener('change', async () => {
       const file = picker.files?.[0];
       if (!file) return;
       try {
         const text = await file.text();
-        const parsed = normalizeState(JSON.parse(text));
-        state = await saveState(parsed);
+        const rawJson: unknown = JSON.parse(text);
+        let incomingState: ExtensionState;
+
+        if (isEncryptedVaultPayload(rawJson)) {
+          const pass = vaultPassphraseInput.value.trim();
+          if (!pass) {
+            backupStatusEl.textContent =
+              'Tệp này được mã hóa AES-256 — hãy nhập Mật khẩu Vault ở trên rồi chọn Nhập lại.';
+            vaultPassphraseInput.focus();
+            return;
+          }
+          incomingState = await decryptVaultToState(rawJson, pass);
+        } else {
+          incomingState = normalizeState(rawJson);
+        }
+
+        if (importModeChoice === 'merge') {
+          const report = mergeExtensionStates(state, incomingState);
+          state = await saveState(report.state);
+          backupStatusEl.textContent = `Đã gộp thành công: +${report.addedProfiles} hồ sơ mới, cập nhật ${report.updatedProfiles} hồ sơ, +${report.addedBindings} quy tắc gán trường.`;
+        } else {
+          state = await saveState(incomingState);
+          backupStatusEl.textContent = `Đã nhập và thay thế thành công ${state.profiles.length} hồ sơ.`;
+        }
+
         selectedProfileId = state.profiles[0].id;
         syncThemeSwitcherUI(state.settings.theme);
         renderAllProfileViews();
@@ -1548,9 +1718,11 @@ async function init(): Promise<void> {
         renderAutoLoadDomains();
         renderSiteBindings();
         renderDisabledDomains();
-        backupStatusEl.textContent = `Đã nhập thành công ${state.profiles.length} hồ sơ.`;
-      } catch {
-        backupStatusEl.textContent = 'Tệp JSON không hợp lệ hoặc bị hỏng cấu trúc.';
+      } catch (err) {
+        backupStatusEl.textContent =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Tệp JSON / .afbvault không hợp lệ hoặc bị hỏng cấu trúc.';
       }
     });
     picker.click();
@@ -1583,8 +1755,12 @@ async function init(): Promise<void> {
   });
 
   subscribeStateChange((nextState) => {
+    const prevLang = state.settings.uiLanguage;
     state = nextState;
     syncThemeSwitcherUI(state.settings.theme);
+    if (prevLang !== state.settings.uiLanguage) {
+      syncLanguageUI(state.settings.uiLanguage, true);
+    }
     renderAutoLoadDomains();
     renderSiteBindings();
     renderDisabledDomains();

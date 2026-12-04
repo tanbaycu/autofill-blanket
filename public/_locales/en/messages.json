@@ -1,0 +1,8 @@
+{
+  "extName": {
+    "message": "Autofill Blanket"
+  },
+  "extDesc": {
+    "message": "Privacy-first smart form autofill with AI Vision (Gemini 3 / GPT-5 / Local VL), AES-256 Vault, FakeXYZ Luhn sandbox cards, Deep Shadow DOM & X-Ray Field Inspector."
+  }
+}

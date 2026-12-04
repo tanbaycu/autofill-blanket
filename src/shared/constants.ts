@@ -90,7 +90,7 @@ export const DEFAULT_STATE: ExtensionState = {
           value: 'https://github.com/taubaycu',
         },
       ],
-      updatedAt: 1764825600000,
+      updatedAt: 1796342400000,
     },
     {
       id: 'profile-work',
@@ -129,7 +129,7 @@ export const DEFAULT_STATE: ExtensionState = {
           value: 'OPS-SV2026',
         },
       ],
-      updatedAt: 1764825600000,
+      updatedAt: 1796342400000,
     },
     {
       id: 'profile-quick',
@@ -161,7 +161,7 @@ export const DEFAULT_STATE: ExtensionState = {
         bio: 'Liên hệ qua email nếu cần xác nhận đơn.',
       },
       customFields: [],
-      updatedAt: 1764825600000,
+      updatedAt: 1796342400000,
     },
   ],
   sampleSettings: {
@@ -178,7 +178,7 @@ export const DEFAULT_STATE: ExtensionState = {
     provider: 'gemini',
     apiKey: '',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3-flash-preview',
     captureScreenshot: true,
     includeProfileContext: true,
     customInstruction: '',
@@ -188,9 +188,12 @@ export const DEFAULT_STATE: ExtensionState = {
     autoPopupOnFocus: true,
     showInlineIcon: true,
     fillModeDefault: 'form',
+    preserveExistingValues: false,
+    promptSaveOnSubmit: true,
     disabledDomains: [],
     autoFillDomains: [],
     siteBindings: [],
     theme: 'light',
+    uiLanguage: 'vi',
   },
 };

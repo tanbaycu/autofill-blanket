@@ -1,6 +1,11 @@
-import { classifyElement, extractElementSignals, isElementFillable } from '../detector/fieldClassifier.js';
+import {
+  classifyElement,
+  extractElementSignals,
+  isElementFillable,
+  readElementValue,
+} from '../detector/fieldClassifier.js';
 import { type ClassifyOptions, isExplicitNewPasswordSignal } from '../detector/fieldPatterns.js';
-import { resolveFormContainer } from '../detector/formScanner.js';
+import { queryFillableDeep, resolveFormContainer } from '../detector/formScanner.js';
 import type { CustomFieldRule, FillableElement } from '../shared/types.js';
 import type {
   AIFieldOptionItem,
@@ -8,7 +13,6 @@ import type {
   AIPageContextSnapshot,
 } from './types.js';
 
-const FILLABLE_SELECTOR = 'input, textarea, select, button[role="combobox"][data-afb-field]';
 const MAX_AI_FIELDS = 28;
 const MAX_OPTIONS_PER_SELECT = 24;
 
@@ -131,9 +135,7 @@ export function extractFormAIContext(
     ? resolveFormContainer(anchorOrContainer)
     : anchorOrContainer;
 
-  const rawElements = Array.from(container.querySelectorAll(FILLABLE_SELECTOR)).filter(
-    isElementFillable,
-  );
+  const rawElements = queryFillableDeep(container).filter(isElementFillable);
   const hasNewPasswordInForm = rawElements.some((el) =>
     isExplicitNewPasswordSignal(extractElementSignals(el, false, false)),
   );
@@ -164,8 +166,7 @@ export function extractFormAIContext(
 
     const rect = el.getBoundingClientRect();
     const fieldId = `f${fields.length}`;
-    const rawCurrent =
-      el instanceof HTMLButtonElement ? el.dataset.value ?? '' : el.value;
+    const rawCurrent = readElementValue(el);
 
     const descriptor: AIFormFieldDescriptor = {
       index: fields.length,

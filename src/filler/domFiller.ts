@@ -1,3 +1,4 @@
+import { isContentEditableBox, readElementValue } from '../detector/fieldClassifier.js';
 import { normalizeSignalText } from '../detector/fieldPatterns.js';
 import { expandDynamicMacros } from '../shared/macroEngine.js';
 import type {
@@ -13,6 +14,7 @@ import type {
   StandardFieldKind,
 } from '../shared/types.js';
 import {
+  applyElementTextTransformAndLimit,
   formatBirthDateForElement,
   formatCardExpiryForElement,
   formatCardNumberForElement,
@@ -132,13 +134,13 @@ function getValueFromFields(
 
 function adaptValueForElement(field: DetectedField, rawValue: string): string {
   if (!rawValue) return '';
+  let formatted = rawValue;
   if (field.kind === 'birthDate') {
-    return formatBirthDateForElement(rawValue, field.element);
+    formatted = formatBirthDateForElement(rawValue, field.element);
+  } else if (field.kind === 'phone') {
+    formatted = formatPhoneForElement(rawValue, field.element);
   }
-  if (field.kind === 'phone') {
-    return formatPhoneForElement(rawValue, field.element);
-  }
-  return rawValue;
+  return applyElementTextTransformAndLimit(formatted, field.element, field.kind);
 }
 
 function maskForPreview(kind: DetectedField['kind'], value: string): string {
@@ -164,8 +166,8 @@ export function buildProfileAssignments(
   // Nếu điền riêng ô xác nhận mật khẩu và ô mật khẩu phía trên đã có sẵn nội dung, ưu tiên khớp theo ô đó
   const domPasswordField = form.fields.find((f) => f.kind === 'password');
   const existingDomPassword =
-    mode === 'field' && domPasswordField && domPasswordField.element.value
-      ? domPasswordField.element.value
+    mode === 'field' && domPasswordField && readElementValue(domPasswordField.element)
+      ? readElementValue(domPasswordField.element)
       : undefined;
 
   // Mở rộng biến động cho password ĐÚNG 1 LẦN để cặp Mật khẩu + Xác nhận mật khẩu luôn khớp nhau 100%
@@ -326,7 +328,7 @@ export function buildStrongPasswordAssignments(
   const assignments: FillAssignment[] = [];
 
   const currentField = form.fields.find((f) => f.kind === 'currentPassword');
-  if (currentField && currentProfilePassword?.trim() && !currentField.element.value) {
+  if (currentField && currentProfilePassword?.trim() && !readElementValue(currentField.element)) {
     const oldPwd = currentProfilePassword.trim();
     assignments.push({
       field: currentField,
@@ -357,7 +359,57 @@ export function buildStrongPasswordAssignments(
 }
 
 /**
- * Ghi giá trị vào phần tử form tương thích với React (16-19), Vue v-model, Angular, AntD/MUI và HTML thuần.
+ * Điền tùy chọn cho các ARIA Combobox bên thứ ba (Ant Design Select, Radix UI / Shadcn Select, MUI, Headless UI)
+ * bằng cách đối chiếu danh sách `[role="option"]` qua `aria-controls` / listbox đang mở.
+ */
+function fillThirdPartyAriaCombobox(
+  el: HTMLElement,
+  value: string,
+  kind?: FieldKind,
+): boolean {
+  if (typeof document === 'undefined') return false;
+  const queryOptions = (): HTMLElement[] => {
+    const controlsId = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
+    if (controlsId) {
+      const controlled = document.getElementById(controlsId);
+      if (controlled) {
+        const opts = Array.from(
+          controlled.querySelectorAll<HTMLElement>('[role="option"], li, [data-value]'),
+        );
+        if (opts.length > 0) return opts;
+      }
+    }
+    return Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[role="listbox"] [role="option"], .ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option, [data-radix-popper-content-wrapper] [role="option"]',
+      ),
+    );
+  };
+
+  let options = queryOptions();
+  if (options.length === 0 && el.getAttribute('aria-expanded') !== 'true') {
+    el.click();
+    options = queryOptions();
+  }
+
+  const matched = options.find((opt) =>
+    matchesSelectOption(
+      opt.getAttribute('data-value') ?? opt.textContent ?? '',
+      opt.textContent ?? '',
+      value,
+      kind,
+    ),
+  );
+  if (!matched) {
+    return false;
+  }
+  matched.click();
+  return true;
+}
+
+/**
+ * Ghi giá trị vào phần tử form tương thích với React (16-19), Vue v-model, Angular, AntD/MUI,
+ * Custom ARIA Combobox, Web Components (Open Shadow DOM) và HTML thuần.
  * Trả về `true` nếu áp dụng thành công, hoặc `false` nếu `<select>` / Custom Combobox chưa nạp kịp option (dùng cho cascade bất đồng bộ).
  */
 export function setNativeControlValue(
@@ -365,23 +417,45 @@ export function setNativeControlValue(
   value: string,
   kind?: FieldKind,
 ): boolean {
-  if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'combobox') {
-    delete el.dataset.afbMatched;
-    el.dispatchEvent(
-      new CustomEvent('afb:set-value', {
-        detail: { value, kind },
-        bubbles: true,
-      }),
-    );
-    if (el.dataset.afbMatched === 'false') {
-      return false;
+  const isNativeInput = typeof HTMLInputElement !== 'undefined' && el instanceof HTMLInputElement;
+  if (
+    typeof HTMLElement !== 'undefined' &&
+    el instanceof HTMLElement &&
+    !isNativeInput &&
+    el.getAttribute('role') === 'combobox'
+  ) {
+    if (el.dataset.afbField) {
+      delete el.dataset.afbMatched;
+      el.dispatchEvent(
+        new CustomEvent('afb:set-value', {
+          detail: { value, kind },
+          bubbles: true,
+        }),
+      );
+      if (el.dataset.afbMatched === 'false') {
+        return false;
+      }
+      return true;
+    }
+    return fillThirdPartyAriaCombobox(el, value, kind);
+  }
+
+  if (isContentEditableBox(el)) {
+    el.textContent = value;
+    if (typeof el.dispatchEvent === 'function') {
+      const inputEvent =
+        typeof InputEvent !== 'undefined'
+          ? new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: value })
+          : new Event('input', { bubbles: true, cancelable: true });
+      el.dispatchEvent(inputEvent);
+      el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
     }
     return true;
   }
 
-  const previousValue = el.value;
+  const previousValue = readElementValue(el);
 
-  if (el instanceof HTMLSelectElement) {
+  if (typeof HTMLSelectElement !== 'undefined' && el instanceof HTMLSelectElement) {
     const matchedOption = Array.from(el.options).find((opt) =>
       matchesSelectOption(opt.value, opt.textContent ?? '', value, kind),
     );
@@ -397,24 +471,34 @@ export function setNativeControlValue(
     } else {
       el.value = matchedOption.value;
     }
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
-    if (typeof document !== 'undefined' && document.activeElement !== el) {
-      el.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    if (typeof el.dispatchEvent === 'function') {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      if (typeof document !== 'undefined' && typeof FocusEvent !== 'undefined' && document.activeElement !== el) {
+        el.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+      }
     }
     return true;
   }
 
   const proto =
-    el instanceof HTMLTextAreaElement
+    typeof HTMLTextAreaElement !== 'undefined' && el instanceof HTMLTextAreaElement
       ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const nativeSetter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      : typeof HTMLInputElement !== 'undefined'
+        ? HTMLInputElement.prototype
+        : null;
+  const nativeSetter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : undefined;
 
-  if (nativeSetter) {
+  if (
+    nativeSetter &&
+    ((typeof HTMLInputElement !== 'undefined' && el instanceof HTMLInputElement) ||
+      (typeof HTMLTextAreaElement !== 'undefined' && el instanceof HTMLTextAreaElement))
+  ) {
     nativeSetter.call(el, value);
+  } else if ('value' in el) {
+    (el as HTMLInputElement).value = value;
   } else {
-    el.value = value;
+    el.textContent = value;
   }
 
   // Đồng bộ _valueTracker của React để sự kiện input kế tiếp chắc chắn cập nhật state controlled input
@@ -423,16 +507,18 @@ export function setNativeControlValue(
     tracked._valueTracker.setValue(previousValue);
   }
 
-  const inputEvent =
-    typeof InputEvent !== 'undefined'
-      ? new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: value })
-      : new Event('input', { bubbles: true, cancelable: true });
-  el.dispatchEvent(inputEvent);
-  el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+  if (typeof el.dispatchEvent === 'function' && typeof Event !== 'undefined') {
+    const inputEvent =
+      typeof InputEvent !== 'undefined'
+        ? new InputEvent('input', { bubbles: true, cancelable: true, inputType: 'insertText', data: value })
+        : new Event('input', { bubbles: true, cancelable: true });
+    el.dispatchEvent(inputEvent);
+    el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
 
-  // Phát sự kiện blur nhẹ cho các ô anh em không đang focus để React Hook Form / Formik / AntD xóa cảnh báo đỏ tức thì
-  if (typeof document !== 'undefined' && document.activeElement !== el) {
-    el.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    // Phát sự kiện blur nhẹ cho các ô anh em không đang focus để React Hook Form / Formik / AntD xóa cảnh báo đỏ tức thì
+    if (typeof document !== 'undefined' && typeof FocusEvent !== 'undefined' && document.activeElement !== el) {
+      el.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    }
   }
   return true;
 }
@@ -440,7 +526,111 @@ export function setNativeControlValue(
 let activeCascadeCleanup: (() => void) | null = null;
 
 function readControlCurrentValue(el: FillableElement): string {
-  return el instanceof HTMLButtonElement ? el.dataset.value ?? '' : el.value;
+  return readElementValue(el);
+}
+
+/**
+ * Lọc danh sách gán chỉ giữ lại các ô đang trống (bảo vệ tuyệt đối dữ liệu người dùng vừa gõ tay trước đó).
+ */
+export function filterEmptyFieldAssignments(
+  assignments: readonly FillAssignment[],
+): FillAssignment[] {
+  return assignments.filter((item) => readControlCurrentValue(item.field.element).trim().length === 0);
+}
+
+/**
+ * Xoá trắng toàn bộ các trường hợp lệ đang có nội dung trong biểu mẫu và trả về snapshot để Hoàn tác 1 chạm.
+ */
+export function clearDetectedFormFields(form: DetectedForm): FillSnapshotItem[] {
+  if (activeCascadeCleanup) {
+    activeCascadeCleanup();
+    activeCascadeCleanup = null;
+  }
+  const snapshot: FillSnapshotItem[] = [];
+  for (const field of form.fields) {
+    const prev = readControlCurrentValue(field.element);
+    if (!prev.trim()) continue;
+    snapshot.push({
+      element: field.element,
+      previousValue: prev,
+    });
+    setNativeControlValue(field.element, '', field.kind);
+  }
+  return snapshot;
+}
+
+function getRadioLabelText(radio: HTMLInputElement): string {
+  if (radio.id) {
+    try {
+      const explicit = radio.ownerDocument.querySelector(`label[for="${CSS.escape(radio.id)}"]`);
+      if (explicit?.textContent) return explicit.textContent.trim();
+    } catch {
+      // Bỏ qua id đặc biệt
+    }
+  }
+  const wrap = radio.closest('label');
+  if (wrap?.textContent) return wrap.textContent.trim();
+  return radio.getAttribute('aria-label') || radio.nextSibling?.textContent?.trim() || radio.value;
+}
+
+/**
+ * Tự động chọn nhóm `<input type="radio">` Giới tính (Nam / Nữ / Male / Female) trong cùng biểu mẫu
+ * và trả về snapshot có `previousChecked` để Hoàn tác khôi phục chính xác.
+ */
+export function applyGenderRadioInContainer(
+  container: HTMLElement | null | undefined,
+  genderValue: string | undefined,
+): FillSnapshotItem[] {
+  if (!container || !genderValue?.trim() || typeof container.querySelectorAll !== 'function') {
+    return [];
+  }
+  const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')).filter(
+    (r) => !r.disabled,
+  );
+  if (radios.length === 0) return [];
+
+  const genderRadios = radios.filter((r) => {
+    const groupHint = normalizeSignalText(
+      [
+        r.name,
+        r.id,
+        r.getAttribute('aria-label') ?? '',
+        r.closest('fieldset, .form-group, .ant-form-item')?.querySelector('legend, label')?.textContent ?? '',
+      ].join(' '),
+    );
+    return /\b(gioi tinh|gender|sex)\b/.test(groupHint);
+  });
+  if (genderRadios.length === 0) return [];
+
+  const targetRadio = genderRadios.find((r) =>
+    matchesSelectOption(r.value, getRadioLabelText(r), genderValue, 'gender'),
+  );
+  if (!targetRadio || targetRadio.checked) return [];
+
+  const sameGroup = targetRadio.name
+    ? genderRadios.filter((r) => r.name === targetRadio.name)
+    : genderRadios;
+
+  const snapshot: FillSnapshotItem[] = sameGroup.map((r) => ({
+    element: r,
+    previousValue: r.value,
+    previousChecked: r.checked,
+  }));
+
+  const checkedSetter =
+    typeof HTMLInputElement !== 'undefined'
+      ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.set
+      : undefined;
+  if (checkedSetter) {
+    checkedSetter.call(targetRadio, true);
+  } else {
+    targetRadio.checked = true;
+  }
+  if (typeof targetRadio.dispatchEvent === 'function' && typeof Event !== 'undefined') {
+    targetRadio.dispatchEvent(new Event('input', { bubbles: true }));
+    targetRadio.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  return snapshot;
 }
 
 /**
@@ -562,9 +752,29 @@ export function restoreFillSnapshot(snapshot: readonly FillSnapshotItem[]): void
     activeCascadeCleanup();
     activeCascadeCleanup = null;
   }
+  const checkedSetter =
+    typeof HTMLInputElement !== 'undefined'
+      ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.set
+      : undefined;
+
   for (const item of snapshot) {
-    if (item.element.isConnected) {
-      setNativeControlValue(item.element, item.previousValue);
+    if (!item.element.isConnected) continue;
+    if (
+      item.previousChecked !== undefined &&
+      typeof HTMLInputElement !== 'undefined' &&
+      item.element instanceof HTMLInputElement &&
+      item.element.type === 'radio'
+    ) {
+      if (checkedSetter) {
+        checkedSetter.call(item.element, item.previousChecked);
+      } else {
+        item.element.checked = item.previousChecked;
+      }
+      if (typeof item.element.dispatchEvent === 'function' && typeof Event !== 'undefined') {
+        item.element.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      continue;
     }
+    setNativeControlValue(item.element, item.previousValue);
   }
 }

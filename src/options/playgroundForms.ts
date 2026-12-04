@@ -1,4 +1,6 @@
+import { tr } from '../shared/i18n.js';
 import { identifySandboxScenario, isValidLuhn } from '../shared/paymentGenerator.js';
+import type { UILanguage } from '../shared/types.js';
 import {
   attachPasswordEyeButton,
   createCustomSelect,
@@ -89,6 +91,77 @@ function randomVerificationImageCode(): string {
 }
 
 /**
+ * Web Component mẫu sử dụng Open Shadow DOM để kiểm chứng thực tế cơ chế quét & điền xuyên ShadowRoot
+ * (tương đương Shoelace, Material Web, Lit, Salesforce LWC) kết hợp mặt nạ định dạng SĐT 4-3-3.
+ */
+function ensureShadowPhoneComponentDefined(): void {
+  if (typeof customElements === 'undefined' || typeof HTMLElement === 'undefined') return;
+  if (customElements.get('afb-shadow-phone-input')) return;
+
+  class AfbShadowPhoneInput extends HTMLElement {
+    private innerInput: HTMLInputElement;
+
+    constructor() {
+      super();
+      const shadow = this.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = `
+        :host { display: block; width: 100%; }
+        input {
+          width: 100%;
+          min-height: 44px;
+          padding: 10px 14px;
+          border-radius: 10px;
+          border: 1px solid var(--border-strong, #d4d4d4);
+          background: var(--surface, #ffffff);
+          color: var(--foreground, #141414);
+          font-family: inherit;
+          font-size: 14px;
+          line-height: 1.4;
+          box-sizing: border-box;
+          outline: none;
+          transition: border-color 140ms ease, box-shadow 140ms ease;
+        }
+        input::placeholder {
+          color: var(--muted, #606060);
+        }
+        input:focus {
+          border-color: var(--foreground, #141414);
+          box-shadow: 0 0 0 2px var(--ring, rgba(20, 20, 20, 0.14));
+        }
+      `;
+      this.innerInput = document.createElement('input');
+      this.innerInput.id = 'shadow-inner-phone';
+      this.innerInput.name = 'shadow_phone';
+      this.innerInput.type = 'tel';
+      this.innerInput.placeholder = '0912 345 678';
+      this.innerInput.autocomplete = 'off';
+      this.innerInput.addEventListener('input', () => {
+        this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      });
+      this.innerInput.addEventListener('change', () => {
+        this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+      });
+      shadow.append(style, this.innerInput);
+    }
+
+    public getInputElement(): HTMLInputElement {
+      return this.innerInput;
+    }
+
+    public get value(): string {
+      return this.innerInput.value;
+    }
+
+    public set value(next: string) {
+      this.innerInput.value = next;
+    }
+  }
+
+  customElements.define('afb-shadow-phone-input', AfbShadowPhoneInput);
+}
+
+/**
  * Dựng 6 biểu mẫu thử nghiệm thực tế (không dùng control gốc trình duyệt):
  * 1) register: Modal đăng ký tiếng Việt kiểu ALL4VN (khớp 2 mật khẩu, chặn OTP & Mã bảo mật).
  * 2) auth_security: Ô đăng nhập gộp + Đổi mật khẩu 3 ô (giữ MK cũ, khớp MK mới, chặn 2FA).
@@ -101,6 +174,7 @@ export function renderPlaygroundForm(
   mountEl: HTMLElement,
   formId: PlaygroundFormId,
   onValueChange: () => void,
+  lang: UILanguage = 'vi',
 ): RenderedPlaygroundHandle {
   const cleanups: Array<() => void> = [];
 
@@ -109,59 +183,59 @@ export function renderPlaygroundForm(
     mountEl.innerHTML = `
       <form class="demo-form-card afb-form-scope" id="pg-form-register" novalidate>
         <div class="demo-form-head">
-          <span class="demo-site-meta">all4vn.id.vn · Modal đăng ký mô phỏng</span>
-          <h2 class="card-heading">Tạo tài khoản mới</h2>
-          <p class="card-sub">Mục có dấu <span class="ui-req" aria-hidden="true">*</span> là bắt buộc.</p>
+          <span class="demo-site-meta">${tr(lang, 'all4vn.id.vn · Modal đăng ký mô phỏng', 'all4vn.id.vn · Simulated Sign-Up Modal')}</span>
+          <h2 class="card-heading">${tr(lang, 'Tạo tài khoản mới', 'Create new account')}</h2>
+          <p class="card-sub">${tr(lang, 'Mục có dấu <span class="ui-req" aria-hidden="true">*</span> là bắt buộc.', 'Fields marked with <span class="ui-req" aria-hidden="true">*</span> are required.')}</p>
         </div>
 
         <div class="demo-fields-stack">
           <div class="ui-field">
-            <label for="reg-username" class="ui-label">Tên người dùng <span class="ui-req" aria-hidden="true">*</span></label>
-            <input id="reg-username" class="ui-input" name="username" type="text" placeholder="Nhập tên người dùng" autocomplete="off" required />
+            <label for="reg-username" class="ui-label">${tr(lang, 'Tên người dùng', 'Username')} <span class="ui-req" aria-hidden="true">*</span></label>
+            <input id="reg-username" class="ui-input" name="username" type="text" placeholder="${tr(lang, 'Nhập tên người dùng', 'Enter username')}" autocomplete="off" required />
           </div>
 
           <div class="ui-field">
             <label for="reg-email" class="ui-label">Email <span class="ui-req" aria-hidden="true">*</span></label>
-            <input id="reg-email" class="ui-input" name="email" type="text" placeholder="Địa chỉ email" autocomplete="off" required />
+            <input id="reg-email" class="ui-input" name="email" type="text" placeholder="${tr(lang, 'Địa chỉ email', 'Email address')}" autocomplete="off" required />
           </div>
 
           <div class="ui-field">
-            <label for="reg-email-otp" class="ui-label">Mã xác nhận email <span class="ui-req" aria-hidden="true">*</span></label>
+            <label for="reg-email-otp" class="ui-label">${tr(lang, 'Mã xác nhận email', 'Email verification code')} <span class="ui-req" aria-hidden="true">*</span></label>
             <div class="demo-inline-row">
-              <input id="reg-email-otp" class="ui-input" name="email_code" type="text" placeholder="Nhập mã 6 số" autocomplete="off" />
-              <button type="button" class="ui-btn ui-btn-outline" id="pg-send-otp" aria-label="Gửi mã xác nhận email">Gửi mã</button>
+              <input id="reg-email-otp" class="ui-input" name="email_code" type="text" placeholder="${tr(lang, 'Nhập mã 6 số', 'Enter 6-digit OTP')}" autocomplete="off" />
+              <button type="button" class="ui-btn ui-btn-outline" id="pg-send-otp" aria-label="${tr(lang, 'Gửi mã xác nhận email', 'Send email verification code')}">${tr(lang, 'Gửi mã', 'Send code')}</button>
             </div>
           </div>
 
           <div class="ui-field">
-            <label for="reg-password" class="ui-label">Mật khẩu <span class="ui-req" aria-hidden="true">*</span></label>
+            <label for="reg-password" class="ui-label">${tr(lang, 'Mật khẩu', 'Password')} <span class="ui-req" aria-hidden="true">*</span></label>
             <div class="ui-input-wrap">
-              <input id="reg-password" class="ui-input has-pwd-toggle" name="password" type="password" placeholder="Tạo mật khẩu" autocomplete="new-password" required />
+              <input id="reg-password" class="ui-input has-pwd-toggle" name="password" type="password" placeholder="${tr(lang, 'Tạo mật khẩu', 'Create password')}" autocomplete="new-password" required />
               <button id="reg-pwd-eye" type="button" class="ui-pwd-eye"></button>
             </div>
           </div>
 
           <div class="ui-field">
-            <label for="reg-confirm-password" class="ui-label">Xác nhận mật khẩu <span class="ui-req" aria-hidden="true">*</span></label>
+            <label for="reg-confirm-password" class="ui-label">${tr(lang, 'Xác nhận mật khẩu', 'Confirm password')} <span class="ui-req" aria-hidden="true">*</span></label>
             <div class="ui-input-wrap">
-              <input id="reg-confirm-password" class="ui-input has-pwd-toggle" name="confirm_password" type="password" placeholder="Nhập lại mật khẩu" autocomplete="new-password" required />
+              <input id="reg-confirm-password" class="ui-input has-pwd-toggle" name="confirm_password" type="password" placeholder="${tr(lang, 'Nhập lại mật khẩu', 'Retype password')}" autocomplete="new-password" required />
               <button id="reg-confirm-eye" type="button" class="ui-pwd-eye"></button>
             </div>
           </div>
 
           <div class="ui-field">
-            <label for="reg-verify-img" class="ui-label">Mã xác nhận</label>
+            <label for="reg-verify-img" class="ui-label">${tr(lang, 'Mã xác nhận', 'Captcha code')}</label>
             <div class="demo-inline-row">
-              <input id="reg-verify-img" class="ui-input" name="verification_image_code" type="text" placeholder="Nhập mã" autocomplete="off" />
-              <button type="button" class="captcha-chip" id="pg-verify-refresh" aria-label="Đổi mã xác nhận khác">
+              <input id="reg-verify-img" class="ui-input" name="verification_image_code" type="text" placeholder="${tr(lang, 'Nhập mã', 'Enter code')}" autocomplete="off" />
+              <button type="button" class="captcha-chip" id="pg-verify-refresh" aria-label="${tr(lang, 'Đổi mã xác nhận khác', 'Refresh captcha')}">
                 <span id="pg-verify-code" class="captcha-code-text">${verifyCode}</span>
-                <span class="captcha-refresh-text">Đổi mã</span>
+                <span class="captcha-refresh-text">${tr(lang, 'Đổi mã', 'Refresh')}</span>
               </button>
             </div>
           </div>
         </div>
 
-        <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Đăng ký ngay</button>
+        <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">${tr(lang, 'Đăng ký ngay', 'Sign up now')}</button>
         <p id="pg-form-result" class="demo-feedback" hidden></p>
       </form>
     `;
@@ -224,12 +298,12 @@ export function renderPlaygroundForm(
     });
 
     const fieldsMeta: PlaygroundFieldMeta[] = [
-      { name: 'username', label: 'Tên người dùng', mode: 'autofill', reason: 'Tự điền' },
-      { name: 'email', label: 'Email', mode: 'autofill', reason: 'Tự điền' },
-      { name: 'email_code', label: 'Mã xác nhận email', mode: 'skip', reason: 'Bỏ qua · OTP' },
-      { name: 'password', label: 'Mật khẩu', mode: 'autofill', reason: 'Tự điền', isPassword: true },
-      { name: 'confirm_password', label: 'Xác nhận mật khẩu', mode: 'autofill', reason: 'Khớp mật khẩu', isPassword: true },
-      { name: 'verification_image_code', label: 'Mã xác nhận', mode: 'skip', reason: 'Bỏ qua · Mã bảo mật' },
+      { name: 'username', label: tr(lang, 'Tên người dùng', 'Username'), mode: 'autofill', reason: tr(lang, 'Tự điền', 'Autofill') },
+      { name: 'email', label: 'Email', mode: 'autofill', reason: tr(lang, 'Tự điền', 'Autofill') },
+      { name: 'email_code', label: tr(lang, 'Mã xác nhận email', 'Email OTP code'), mode: 'skip', reason: tr(lang, 'Bỏ qua · OTP', 'Skipped · OTP') },
+      { name: 'password', label: tr(lang, 'Mật khẩu', 'Password'), mode: 'autofill', reason: tr(lang, 'Tự điền', 'Autofill'), isPassword: true },
+      { name: 'confirm_password', label: tr(lang, 'Xác nhận mật khẩu', 'Confirm password'), mode: 'autofill', reason: tr(lang, 'Khớp mật khẩu', 'Matches password'), isPassword: true },
+      { name: 'verification_image_code', label: tr(lang, 'Mã xác nhận', 'Captcha code'), mode: 'skip', reason: tr(lang, 'Bỏ qua · Mã bảo mật', 'Skipped · Captcha') },
     ];
 
     return {
@@ -784,12 +858,14 @@ export function renderPlaygroundForm(
     };
   }
 
+  ensureShadowPhoneComponentDefined();
+
   mountEl.innerHTML = `
     <form class="demo-form-card afb-form-scope" id="pg-form-custom" novalidate>
       <div class="demo-form-head">
-        <span class="demo-site-meta">career.example.vn · Floating Label (MUI/Bootstrap) &amp; Từ khóa tùy chỉnh</span>
+        <span class="demo-site-meta">career.example.vn · Floating Label, Open Shadow DOM &amp; Từ khóa tùy chỉnh</span>
         <h2 class="card-heading">Hồ sơ ứng tuyển trực tuyến</h2>
-        <p class="card-sub">Các ô bên dưới dùng cấu trúc Floating Label (nhãn đặt SAU thẻ input, không gắn thuộc tính for).</p>
+        <p class="card-sub">Kết hợp Floating Label (nhãn đặt sau input), Web Component dùng Open Shadow DOM, mặt nạ SĐT 4-3-3 và khung Rich Text.</p>
       </div>
 
       <div class="form-two-col">
@@ -801,6 +877,11 @@ export function renderPlaygroundForm(
         <div class="floating-field">
           <input class="ui-input floating-input" name="f2" type="text" placeholder=" " autocomplete="off" />
           <label class="floating-label">Email liên hệ</label>
+        </div>
+
+        <div class="ui-field field-span-2">
+          <label for="cs-shadow-phone" class="ui-label">Số điện thoại liên hệ (Web Component Open Shadow DOM · Mask 4-3-3)</label>
+          <afb-shadow-phone-input id="cs-shadow-phone" label="Số điện thoại liên hệ"></afb-shadow-phone-input>
         </div>
 
         <div class="ui-field">
@@ -827,6 +908,19 @@ export function renderPlaygroundForm(
           <label for="cs-bio" class="ui-label">Giới thiệu ngắn (Textarea)</label>
           <textarea id="cs-bio" class="ui-textarea" name="bio" placeholder="Mô tả ngắn gọn về bản thân"></textarea>
         </div>
+
+        <div class="ui-field field-span-2">
+          <label for="cs-rich-note" class="ui-label">Lời nhắn ứng tuyển (Rich Text contenteditable · thử gõ //email)</label>
+          <div
+            id="cs-rich-note"
+            class="ui-textarea rich-editable"
+            contenteditable="true"
+            role="textbox"
+            aria-multiline="true"
+            aria-label="Lời nhắn ứng tuyển (Rich Text)"
+            data-placeholder="Khung soạn thảo Rich Text kiểu Gmail / Notion — hỗ trợ tự điền Bio và gõ //..."
+          ></div>
+        </div>
       </div>
 
       <button type="submit" class="ui-btn ui-btn-primary demo-submit-btn">Kiểm tra kết quả</button>
@@ -835,25 +929,38 @@ export function renderPlaygroundForm(
   `;
 
   const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-custom')!;
+  const shadowPhoneHost = formEl.querySelector<HTMLElement & { getInputElement?: () => HTMLInputElement; value?: string }>(
+    '#cs-shadow-phone',
+  );
   const resultEl = formEl.querySelector<HTMLParagraphElement>('#pg-form-result');
   formEl.addEventListener('input', onValueChange);
   formEl.addEventListener('change', onValueChange);
+
+  const readShadowPhoneValue = (): string =>
+    shadowPhoneHost?.getInputElement?.().value ?? shadowPhoneHost?.shadowRoot?.querySelector('input')?.value ?? '';
 
   formEl.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!resultEl) return;
     const data = new FormData(formEl);
-    const filled = ['f1', 'f2', 'student_id', 'github', 'bio'].filter(
-      (key) => String(data.get(key) ?? '').trim().length > 0,
-    );
+    const values = [
+      String(data.get('f1') ?? ''),
+      String(data.get('f2') ?? ''),
+      readShadowPhoneValue(),
+      String(data.get('student_id') ?? ''),
+      String(data.get('github') ?? ''),
+      String(data.get('bio') ?? ''),
+    ];
+    const filledCount = values.filter((v) => v.trim().length > 0).length;
     resultEl.hidden = false;
-    resultEl.dataset.tone = filled.length >= 4 ? 'ok' : 'warn';
-    resultEl.textContent = `Đã điền ${filled.length}/5 trường (gồm Floating Label không có thuộc tính for, từ khóa tùy chỉnh và Textarea).`;
+    resultEl.dataset.tone = filledCount >= 5 ? 'ok' : 'warn';
+    resultEl.textContent = `Đã điền ${filledCount}/6 trường (gồm Floating Label, Web Component Open Shadow DOM mask SĐT, từ khóa tùy chỉnh và Textarea).`;
   });
 
   const fieldsMeta: PlaygroundFieldMeta[] = [
     { name: 'f1', label: 'Họ và tên (Floating)', mode: 'autofill', reason: 'Nhãn đặt sau input' },
     { name: 'f2', label: 'Email (Floating)', mode: 'autofill', reason: 'Nhãn đặt sau input' },
+    { name: 'shadow_phone', label: 'SĐT (Shadow DOM)', mode: 'autofill', reason: 'Open ShadowRoot + Mask' },
     { name: 'student_id', label: 'Mã sinh viên / Nhân sự', mode: 'autofill', reason: 'Từ khóa tùy chỉnh' },
     { name: 'github', label: 'Link GitHub', mode: 'autofill', reason: 'Từ khóa tùy chỉnh' },
     { name: 'bio', label: 'Giới thiệu ngắn', mode: 'autofill', reason: 'Textarea Bio' },
@@ -867,12 +974,18 @@ export function renderPlaygroundForm(
       return {
         f1: String(data.get('f1') ?? ''),
         f2: String(data.get('f2') ?? ''),
+        shadow_phone: readShadowPhoneValue(),
         student_id: String(data.get('student_id') ?? ''),
         github: String(data.get('github') ?? ''),
         bio: String(data.get('bio') ?? ''),
       };
     },
-    getFieldElement: (name) => formEl.querySelector(`[name="${name}"]`),
+    getFieldElement: (name) => {
+      if (name === 'shadow_phone') {
+        return shadowPhoneHost?.getInputElement?.() ?? shadowPhoneHost?.shadowRoot?.querySelector('input') ?? null;
+      }
+      return formEl.querySelector(`[name="${name}"]`);
+    },
     destroy: () => cleanups.forEach((fn) => fn()),
   };
 }

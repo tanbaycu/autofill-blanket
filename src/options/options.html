@@ -18,7 +18,7 @@
       <!-- Sidebar phẳng trắng đồng nhất vạch chia 1px kiểu Credor Bank -->
       <aside id="app-sidebar" class="app-sidebar" aria-label="Điều hướng chính" data-afb-ignore="true">
         <div class="sidebar-brand-block">
-          <span class="sidebar-brand-wordmark">AUTO-FILL BLANKET</span>
+          <span class="sidebar-brand-wordmark">AUTOFILL BLANKET</span>
         </div>
 
         <nav class="sidebar-nav" aria-label="Các mục chính">
@@ -112,6 +112,18 @@
                   <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                   <path d="M3 3v5h5" />
                 </svg>
+              </button>
+            </div>
+
+            <div class="header-cell header-cell-lang">
+              <button
+                id="btn-lang-toggle"
+                type="button"
+                class="header-action-btn header-lang-btn"
+                title="Chuyển ngôn ngữ Tiếng Việt / English"
+                aria-label="Chuyển ngôn ngữ Tiếng Việt / English"
+              >
+                EN
               </button>
             </div>
 
@@ -299,9 +311,9 @@
                         <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
                       </svg>
                     </span>
-                    <span class="template-tile-name">Floating UI &amp; Tùy chỉnh</span>
+                    <span class="template-tile-name">Floating UI &amp; Shadow DOM</span>
                     <span class="template-tile-meta">
-                      <span>5 ô điền</span>
+                      <span>6 ô · Shadow</span>
                       <span class="tile-pill tile-pill-neutral">Floating</span>
                     </span>
                   </button>
@@ -484,6 +496,8 @@
                       <span class="macro-bar-label">Biến động (Macro):</span>
                       <button type="button" class="ai-preset-chip macro-chip" data-macro="{{domain}}">{{domain}}</button>
                       <button type="button" class="ai-preset-chip macro-chip" data-macro="{{rand4}}">{{rand4}}</button>
+                      <button type="button" class="ai-preset-chip macro-chip" data-macro="{{phone_vn}}">{{phone_vn}}</button>
+                      <button type="button" class="ai-preset-chip macro-chip" data-macro="{{plus_days:7}}">{{plus_days:7}}</button>
                       <button type="button" class="ai-preset-chip macro-chip" data-macro="{{iso_date}}">{{iso_date}}</button>
                       <button type="button" class="ai-preset-chip macro-chip" data-macro="{{uuid}}">{{uuid}}</button>
                     </div>
@@ -709,6 +723,26 @@
                     </button>
                   </div>
 
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-preserve-existing" class="toggle-title">Không ghi đè các ô đã có chữ</p>
+                      <p class="toggle-desc">Khi điền cả biểu mẫu, tự giữ nguyên các ô bạn vừa gõ tay trước đó (hoặc dùng Alt+Enter cho từng lần).</p>
+                    </div>
+                    <button id="cfg-preserve-existing" type="button" role="switch" aria-checked="false" aria-labelledby="lbl-preserve-existing" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-prompt-submit" class="toggle-title">Hỏi lưu / cập nhật hồ sơ khi gửi biểu mẫu</p>
+                      <p class="toggle-desc">Tự đối chiếu khi bạn nhập tay thông tin mới rồi bấm Gửi — luôn bỏ qua mật khẩu xác nhận, OTP, PIN và thẻ.</p>
+                    </div>
+                    <button id="cfg-prompt-submit" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-prompt-submit" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
                   <div class="settings-row">
                     <div class="settings-row-label">
                       <label for="cfg-fill-mode-trigger" class="ui-label">Hành động mặc định</label>
@@ -750,10 +784,10 @@
                     <div class="settings-row-control">
                       <div id="cfg-ai-provider-mount" class="select-w-md"></div>
                       <div class="ai-preset-row" aria-label="Chọn nhanh mô hình AI">
-                        <button type="button" class="ai-preset-chip" data-ai-preset="gemini-2.5-flash">Gemini 2.5 Flash</button>
-                        <button type="button" class="ai-preset-chip" data-ai-preset="gemini-2.0-flash">Gemini 2.0 Flash</button>
-                        <button type="button" class="ai-preset-chip" data-ai-preset="gpt-4o-mini">GPT-4o Mini</button>
-                        <button type="button" class="ai-preset-chip" data-ai-preset="ollama-vision">Ollama Local Vision</button>
+                        <button type="button" class="ai-preset-chip" data-ai-preset="gemini-3-flash">Gemini 3 Flash</button>
+                        <button type="button" class="ai-preset-chip" data-ai-preset="gemini-3.1-pro">Gemini 3.1 Pro</button>
+                        <button type="button" class="ai-preset-chip" data-ai-preset="gpt-5-mini">GPT-5 Mini</button>
+                        <button type="button" class="ai-preset-chip" data-ai-preset="qwen3-vl-local">Qwen3-VL Local</button>
                       </div>
                     </div>
                   </div>
@@ -763,7 +797,7 @@
                       <label for="cfg-ai-model" class="ui-label">Tên mô hình (Model)</label>
                     </div>
                     <div class="settings-row-control">
-                      <input id="cfg-ai-model" class="ui-input" type="text" placeholder="gemini-2.5-flash" />
+                      <input id="cfg-ai-model" class="ui-input" type="text" placeholder="gemini-3-flash-preview" />
                     </div>
                   </div>
 
@@ -846,22 +880,39 @@
           <section id="panel-domains" class="view-panel single-pane" data-panel="domains" data-afb-ignore="true" hidden>
             <div class="center-band settings-band">
               <div class="settings-column">
-                <h2 class="band-title">Chế độ hiển thị</h2>
-                <div class="appearance-row">
-                  <div class="settings-toggle-copy">
-                    <p class="toggle-title">Giao diện màu</p>
-                    <p class="toggle-desc">Mặc định Sáng chuẩn Credor, hỗ trợ chuyển Tối hoặc đồng bộ theo hệ điều hành.</p>
+                <h2 class="band-title">Chế độ hiển thị &amp; Ngôn ngữ</h2>
+                <div class="settings-list">
+                  <div class="appearance-row">
+                    <div class="settings-toggle-copy">
+                      <p class="toggle-title">Giao diện màu</p>
+                      <p class="toggle-desc">Mặc định Sáng chuẩn Credor, hỗ trợ chuyển Tối hoặc đồng bộ theo hệ điều hành.</p>
+                    </div>
+                    <div class="ui-segmented" role="radiogroup" aria-label="Chọn giao diện màu">
+                      <button type="button" class="ui-seg-item theme-btn" data-theme-choice="light" role="radio" aria-checked="true">
+                        Sáng
+                      </button>
+                      <button type="button" class="ui-seg-item theme-btn" data-theme-choice="dark" role="radio" aria-checked="false">
+                        Tối
+                      </button>
+                      <button type="button" class="ui-seg-item theme-btn" data-theme-choice="system" role="radio" aria-checked="false">
+                        Hệ thống
+                      </button>
+                    </div>
                   </div>
-                  <div class="ui-segmented" role="radiogroup" aria-label="Chọn giao diện màu">
-                    <button type="button" class="ui-seg-item theme-btn" data-theme-choice="light" role="radio" aria-checked="true">
-                      Sáng
-                    </button>
-                    <button type="button" class="ui-seg-item theme-btn" data-theme-choice="dark" role="radio" aria-checked="false">
-                      Tối
-                    </button>
-                    <button type="button" class="ui-seg-item theme-btn" data-theme-choice="system" role="radio" aria-checked="false">
-                      Hệ thống
-                    </button>
+
+                  <div class="appearance-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-ui-language-title" class="toggle-title">Ngôn ngữ giao diện (Language)</p>
+                      <p id="lbl-ui-language-desc" class="toggle-desc">Đổi tức thì Tiếng Việt / English cho Studio, Popup, Popover, X-Ray và Menu chuột phải.</p>
+                    </div>
+                    <div class="ui-segmented" role="radiogroup" aria-label="Chọn ngôn ngữ giao diện">
+                      <button id="lang-choice-vi" type="button" class="ui-seg-item lang-choice-btn" data-lang-choice="vi" role="radio" aria-checked="true">
+                        Tiếng Việt
+                      </button>
+                      <button id="lang-choice-en" type="button" class="ui-seg-item lang-choice-btn" data-lang-choice="en" role="radio" aria-checked="false">
+                        English
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -910,10 +961,41 @@
 
             <div class="center-band settings-band">
               <div class="settings-column">
-                <h2 class="band-title">Sao lưu cục bộ &amp; Cài vào trình duyệt</h2>
+                <h2 class="band-title">Sao lưu cục bộ, Mã hóa AES-256 &amp; Cài trình duyệt</h2>
                 <p class="band-sub">
-                  Toàn bộ hồ sơ lưu trực tiếp trong bộ nhớ trình duyệt. Xuất tệp JSON để sao lưu hoặc chuyển sang máy khác.
+                  Toàn bộ hồ sơ lưu trực tiếp trong bộ nhớ trình duyệt. Xuất JSON thuần (tự ẩn API Key) hoặc xuất tệp <code>.afbvault</code> mã hóa AES-256-GCM để mang sang máy khác an toàn.
                 </p>
+
+                <div class="vault-controls-stack">
+                  <div class="appearance-row">
+                    <div class="settings-toggle-copy">
+                      <p class="toggle-title">Chế độ khi nhập tệp sao lưu</p>
+                      <p class="toggle-desc">Mặc định gộp thêm hồ sơ &amp; quy tắc mới mà không xoá mất dữ liệu đang có.</p>
+                    </div>
+                    <div class="ui-segmented" role="radiogroup" aria-label="Chọn chế độ nhập tệp sao lưu">
+                      <button id="import-mode-merge" type="button" class="ui-seg-item import-mode-btn" data-import-mode="merge" role="radio" aria-checked="true">
+                        Gộp thêm (Giữ cũ)
+                      </button>
+                      <button id="import-mode-replace" type="button" class="ui-seg-item import-mode-btn" data-import-mode="replace" role="radio" aria-checked="false">
+                        Ghi đè toàn bộ
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="vault-passphrase" class="ui-label">Mật khẩu Vault AES-256</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <div class="ui-input-wrap">
+                        <input id="vault-passphrase" class="ui-input has-pwd-toggle" type="password" autocomplete="new-password" placeholder="Nhập mật khẩu ≥ 4 ký tự khi xuất hoặc giải mã tệp .afbvault" />
+                        <button id="btn-toggle-vault-pwd" type="button" class="ui-pwd-eye" aria-label="Hiện hoặc ẩn mật khẩu Vault"></button>
+                      </div>
+                      <p class="ui-hint">Dùng chuẩn PBKDF2-SHA256 (150.000 vòng) + AES-256-GCM chạy hoàn toàn cục bộ trên Web Crypto API.</p>
+                    </div>
+                  </div>
+                </div>
+
                 <div class="backup-actions">
                   <button id="btn-export-json" type="button" class="ui-btn ui-btn-primary">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -921,7 +1003,14 @@
                       <polyline points="7 10 12 15 17 10" />
                       <line x1="12" x2="12" y1="15" y2="3" />
                     </svg>
-                    <span>Xuất tệp JSON</span>
+                    <span>Xuất JSON thường</span>
+                  </button>
+                  <button id="btn-export-encrypted" type="button" class="ui-btn ui-btn-outline">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect width="18" height="11" x="3" y="11" rx="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <span>Xuất Vault mã hóa AES-256</span>
                   </button>
                   <button id="btn-import-json" type="button" class="ui-btn ui-btn-outline">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -929,7 +1018,7 @@
                       <polyline points="17 8 12 3 7 8" />
                       <line x1="12" x2="12" y1="3" y2="15" />
                     </svg>
-                    <span>Nhập từ tệp JSON</span>
+                    <span>Nhập tệp JSON / .afbvault</span>
                   </button>
                 </div>
                 <p id="backup-status" class="ui-hint"></p>
@@ -939,7 +1028,7 @@
                   <ol class="install-steps">
                     <li>Mở <code>chrome://extensions</code> hoặc <code>edge://extensions</code> và bật <strong>Developer mode</strong>.</li>
                     <li>Chọn <strong>Load unpacked</strong> trỏ vào thư mục <code>dist</code> của dự án (hoặc bấm <strong>Reload ↻</strong> nếu đã cài).</li>
-                    <li>Phím tắt vận hành: <code>Alt+Shift+F</code> (mở gợi ý), <code>Alt+Shift+X</code> (điền FakeXYZ), <code>Alt+K</code> hoặc gõ <code>//</code> trong bất kỳ ô nào (Slash Palette chèn nhanh).</li>
+                    <li>Phím tắt vận hành: <code>Alt+Shift+F</code> (mở gợi ý), <code>Alt+Shift+X</code> (điền FakeXYZ), <code>Alt+K</code> / gõ <code>//</code> (Slash Palette), <code>Alt+Shift+I</code> (X-Ray soi nhận diện trường trực tiếp).</li>
                   </ol>
                 </div>
               </div>

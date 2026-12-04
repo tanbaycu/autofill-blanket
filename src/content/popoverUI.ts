@@ -1,9 +1,12 @@
+import { readElementValue } from '../detector/fieldClassifier.js';
 import {
   applyFillAssignments,
+  applyGenderRadioInContainer,
   buildPaymentCardAssignments,
   buildProfileAssignments,
   buildSampleAssignments,
   buildStrongPasswordAssignments,
+  filterEmptyFieldAssignments,
   isPaymentFieldKind,
   restoreFillSnapshot,
 } from '../filler/domFiller.js';
@@ -15,6 +18,7 @@ import {
   removeVietnameseDiacritics,
 } from '../shared/generator.js';
 import { buildPresetSandboxCard, buildScenarioSandboxCard } from '../shared/paymentGenerator.js';
+import { tr } from '../shared/i18n.js';
 import { buildQuickSlashItems, type SlashTriggerMatch } from '../shared/macroEngine.js';
 import { isDomainMatchedForProfile } from '../shared/storage.js';
 import type {
@@ -31,6 +35,7 @@ import { ICONS } from './icons.js';
 import { computePopoverCoordinates, computeTriggerCoordinates } from './positioner.js';
 import { PreviewOverlay } from './previewOverlay.js';
 import { SHADOW_STYLES } from './styles.js';
+import { XrayOverlay, type XrayScanContext } from './xrayOverlay.js';
 
 interface SuggestionOption {
   id: string;
@@ -48,14 +53,22 @@ interface SuggestionOption {
   singleAssignments: FillAssignment[];
   canRefreshSample?: boolean;
   copyPasswordValue?: string;
+  genderValue?: string;
+}
+
+export interface FillCommitMeta {
+  mode: 'profile' | 'sample';
+  profileId?: string;
+  elements: FillableElement[];
 }
 
 export interface PopoverCallbacks {
   onOpenOptions: (tab?: string) => void;
   onDisableDomain: () => void;
   onCaptureForm?: (container: HTMLElement) => void;
+  onClearForm?: (form: DetectedForm) => void;
   onTriggerAIFill?: (container: HTMLElement) => void;
-  onFillCommitted?: (count: number, sourceLabel: string) => void;
+  onFillCommitted?: (count: number, sourceLabel: string, meta?: FillCommitMeta) => void;
 }
 
 /**
@@ -74,6 +87,7 @@ export class AutofillPopoverUI {
   private readonly footerEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
   private readonly preview: PreviewOverlay;
+  private readonly xray: XrayOverlay;
 
   private readonly callbacks: PopoverCallbacks;
   private currentState: ExtensionState | null = null;
@@ -107,6 +121,7 @@ export class AutofillPopoverUI {
     this.shadow.appendChild(this.layer);
 
     this.preview = new PreviewOverlay(this.layer);
+    this.xray = new XrayOverlay(this.layer);
 
     this.triggerBtn = document.createElement('button');
     this.triggerBtn.type = 'button';
@@ -159,6 +174,23 @@ export class AutofillPopoverUI {
 
   public isOpen(): boolean {
     return this.isPopoverOpen;
+  }
+
+  public isXrayActive(): boolean {
+    return this.xray.isActive();
+  }
+
+  public openXray(ctx: XrayScanContext): number {
+    this.closePopover();
+    return this.xray.open(ctx);
+  }
+
+  public closeXray(): void {
+    this.xray.close();
+  }
+
+  public refreshXray(ctx?: XrayScanContext): number {
+    return this.xray.refresh(ctx);
   }
 
   public setLayerVisible(visible: boolean): void {
@@ -226,10 +258,7 @@ export class AutofillPopoverUI {
       );
     }
 
-    const rawVal =
-      form.activeField.element instanceof HTMLButtonElement
-        ? form.activeField.element.dataset.value ?? ''
-        : form.activeField.element.value;
+    const rawVal = readElementValue(form.activeField.element);
     const filterText = filterByTypedValue ? rawVal.trim() : '';
     this.options = this.buildSuggestionOptions(form, state, filterText);
 
@@ -257,8 +286,9 @@ export class AutofillPopoverUI {
       delete this.popoverEl.dataset.compact;
     }
 
+    const filledNow = this.countNonEmptyFormFields(form);
     this.renderRows();
-    this.renderFooter(this.countNonEmptyFormFields(form) >= 2);
+    this.renderFooter(filledNow >= 2, filledNow >= 1 && form.fields.length >= 2);
     this.reposition();
 
     requestAnimationFrame(() => {
@@ -310,6 +340,7 @@ export class AutofillPopoverUI {
       this.currentSample,
       state.sampleSettings,
       hostname,
+      state.settings.uiLanguage,
     );
 
     const q = removeVietnameseDiacritics(slashInfo.query).toLowerCase().trim();
@@ -399,6 +430,9 @@ export class AutofillPopoverUI {
   }
 
   public reposition(): void {
+    if (this.xray.isActive()) {
+      this.xray.reposition();
+    }
     if (!this.currentForm || !this.currentState) return;
     this.updateTriggerPosition(this.currentState.settings.showInlineIcon);
 
@@ -416,6 +450,13 @@ export class AutofillPopoverUI {
   }
 
   public handleKeyDown(event: KeyboardEvent): boolean {
+    if (event.key === 'Escape' && this.xray.isActive()) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.xray.close();
+      return true;
+    }
+
     if (!this.isPopoverOpen || this.options.length === 0) {
       return false;
     }
@@ -442,9 +483,47 @@ export class AutofillPopoverUI {
       if (option) {
         const useSingle =
           event.shiftKey || this.currentState?.settings.fillModeDefault === 'field';
-        this.commitOption(option, useSingle);
+        const onlyEmpty = event.altKey;
+        this.commitOption(option, useSingle, onlyEmpty);
       }
       return true;
+    }
+
+    // Alt+1 .. Alt+9 chọn nhanh dòng gợi ý tương ứng không cần di chuyển chuột
+    if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-9]$/.test(event.key)) {
+      const idx = Number(event.key) - 1;
+      const option = this.options[idx];
+      if (option) {
+        event.preventDefault();
+        const useSingle = this.currentState?.settings.fillModeDefault === 'field';
+        this.commitOption(option, useSingle, false);
+        return true;
+      }
+    }
+
+    // Ctrl+C / Cmd+C khi không bôi đen chữ: chép nhanh giá trị dòng đang highlight
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'c') {
+      const activeEl = this.currentForm?.activeField.element;
+      const hasTextSelection =
+        activeEl instanceof HTMLInputElement || activeEl instanceof HTMLTextAreaElement
+          ? (activeEl.selectionStart ?? 0) !== (activeEl.selectionEnd ?? 0)
+          : (window.getSelection()?.toString().length ?? 0) > 0;
+      const option = this.options[this.activeIndex];
+      const copyVal =
+        option?.singleAssignments[0]?.value ?? option?.fullAssignments[0]?.value ?? '';
+      if (!hasTextSelection && copyVal && navigator.clipboard?.writeText) {
+        event.preventDefault();
+        navigator.clipboard.writeText(copyVal).catch(() => {});
+        const lang = this.currentState?.settings.uiLanguage;
+        this.showToast(
+          tr(
+            lang,
+            `Đã sao chép "${option.secondaryLabel}" vào bộ nhớ tạm`,
+            `Copied "${option.secondaryLabel}" to clipboard`,
+          ),
+        );
+        return true;
+      }
     }
 
     if (event.key === 'Escape') {
@@ -455,6 +534,60 @@ export class AutofillPopoverUI {
     }
 
     return false;
+  }
+
+  /**
+   * Hiển thị Toast kèm nút hành động 1 chạm (dùng cho gợi ý Lưu/Cập nhật hồ sơ sau khi gửi biểu mẫu).
+   */
+  public showActionToast(
+    message: string,
+    actionLabel: string,
+    onAction: () => void,
+    durationMs = 6800,
+  ): void {
+    this.lastSnapshot = [];
+    this.toastEl.replaceChildren();
+
+    const label = document.createElement('span');
+    label.textContent = message;
+    this.toastEl.appendChild(label);
+
+    const actions = document.createElement('div');
+    actions.className = 'afb-toast-actions';
+
+    const actionBtn = document.createElement('button');
+    actionBtn.type = 'button';
+    actionBtn.className = 'afb-toast-undo';
+    actionBtn.textContent = actionLabel;
+    actionBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.hideToast();
+      onAction();
+    });
+    actions.appendChild(actionBtn);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'afb-toast-close';
+    closeBtn.setAttribute('aria-label', 'Đóng thông báo');
+    closeBtn.innerHTML = ICONS.close;
+    closeBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.hideToast();
+    });
+    actions.appendChild(closeBtn);
+
+    this.toastEl.appendChild(actions);
+    this.toastEl.hidden = false;
+
+    requestAnimationFrame(() => {
+      this.toastEl.dataset.visible = 'true';
+    });
+
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = window.setTimeout(() => this.hideToast(), durationMs);
   }
 
   public showToast(message: string, snapshot?: FillSnapshotItem[]): void {
@@ -472,7 +605,7 @@ export class AutofillPopoverUI {
       const undoBtn = document.createElement('button');
       undoBtn.type = 'button';
       undoBtn.className = 'afb-toast-undo';
-      undoBtn.textContent = 'Hoàn tác';
+      undoBtn.textContent = tr(this.currentState?.settings.uiLanguage, 'Hoàn tác', 'Undo');
       undoBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         restoreFillSnapshot(this.lastSnapshot);
@@ -533,11 +666,7 @@ export class AutofillPopoverUI {
   private countNonEmptyFormFields(form: DetectedForm): number {
     let count = 0;
     for (const f of form.fields) {
-      const val =
-        f.element instanceof HTMLButtonElement
-          ? f.element.dataset.value ?? ''
-          : f.element.value;
-      if (val.trim().length > 0) count += 1;
+      if (readElementValue(f.element).trim().length > 0) count += 1;
     }
     return count;
   }
@@ -697,6 +826,7 @@ export class AutofillPopoverUI {
         secondaryEmail: !metaLabel && activeKind !== 'email' ? profile.fields.email : undefined,
         fullAssignments,
         singleAssignments: singleAssignments.length > 0 ? singleAssignments : fullAssignments,
+        genderValue: profile.fields.gender,
       });
     }
 
@@ -828,6 +958,7 @@ export class AutofillPopoverUI {
         singleAssignments: sampleSingle.length > 0 ? sampleSingle : sampleFull,
         canRefreshSample: true,
         copyPasswordValue: sampleFull.find((a) => a.field.kind === 'password')?.value,
+        genderValue: sample.fields.gender,
       });
     }
 
@@ -956,14 +1087,38 @@ export class AutofillPopoverUI {
         }
 
         if (opt.fullAssignments.length > 1) {
+          const lang = this.currentState?.settings.uiLanguage;
+          const emptyCount = filterEmptyFieldAssignments(opt.fullAssignments).length;
+          const hasPartial = emptyCount > 0 && emptyCount < opt.fullAssignments.length;
+          if (hasPartial) {
+            const emptyOnlyBtn = document.createElement('button');
+            emptyOnlyBtn.type = 'button';
+            emptyOnlyBtn.className = 'afb-mini-btn';
+            emptyOnlyBtn.title = tr(
+              lang,
+              `Chỉ điền ${emptyCount} ô đang trống (Alt+Enter)`,
+              `Fill only ${emptyCount} empty fields (Alt+Enter)`,
+            );
+            emptyOnlyBtn.textContent = tr(lang, 'Trống', 'Empty');
+            emptyOnlyBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              this.commitOption(opt, false, true);
+            });
+            actions.appendChild(emptyOnlyBtn);
+          }
+
           const singleBtn = document.createElement('button');
           singleBtn.type = 'button';
           singleBtn.className = 'afb-mini-btn';
-          singleBtn.title = 'Chỉ điền ô đang chọn (Shift+Enter)';
-          singleBtn.textContent = '1 ô';
+          singleBtn.title = tr(
+            lang,
+            'Chỉ điền ô đang chọn (Shift+Enter)',
+            'Fill active field only (Shift+Enter)',
+          );
+          singleBtn.textContent = tr(lang, '1 ô', '1 field');
           singleBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.commitOption(opt, true);
+            this.commitOption(opt, true, false);
           });
           actions.appendChild(singleBtn);
         }
@@ -1006,14 +1161,15 @@ export class AutofillPopoverUI {
     this.listEl.replaceChildren(fragment);
   }
 
-  private renderFooter(canCapture = false): void {
+  private renderFooter(canCapture = false, canClear = false): void {
+    const lang = this.currentState?.settings.uiLanguage;
     const leftBox = document.createElement('div');
     leftBox.style.cssText = 'display: flex; align-items: center; gap: 2px; min-width: 0;';
 
     const manageBtn = document.createElement('button');
     manageBtn.type = 'button';
     manageBtn.className = 'afb-footer-btn';
-    manageBtn.innerHTML = `${ICONS.settings}<span>Quản lý</span>`;
+    manageBtn.innerHTML = `${ICONS.settings}<span>${tr(lang, 'Quản lý', 'Manage')}</span>`;
     manageBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.closePopover();
@@ -1026,14 +1182,37 @@ export class AutofillPopoverUI {
       const captureBtn = document.createElement('button');
       captureBtn.type = 'button';
       captureBtn.className = 'afb-footer-btn';
-      captureBtn.title = 'Lưu các ô đã nhập trong biểu mẫu này thành hồ sơ mới';
-      captureBtn.innerHTML = `${ICONS.bookmarkPlus}<span>Lưu hồ sơ</span>`;
+      captureBtn.title = tr(
+        lang,
+        'Lưu các ô đã nhập trong biểu mẫu này thành hồ sơ mới',
+        'Save typed values from this form as a new profile',
+      );
+      captureBtn.innerHTML = `${ICONS.bookmarkPlus}<span>${tr(lang, 'Lưu hồ sơ', 'Save')}</span>`;
       captureBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         this.closePopover();
         this.callbacks.onCaptureForm?.(containerRef);
       });
       leftBox.appendChild(captureBtn);
+    }
+
+    if (canClear && this.callbacks.onClearForm && this.currentForm) {
+      const formRef = this.currentForm;
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'afb-footer-btn';
+      clearBtn.title = tr(
+        lang,
+        'Xoá trắng các ô trong biểu mẫu này (hỗ trợ Hoàn tác)',
+        'Clear all filled fields in this form (Undo supported)',
+      );
+      clearBtn.innerHTML = `${ICONS.eraser}<span>${tr(lang, 'Xoá trắng', 'Clear')}</span>`;
+      clearBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.closePopover();
+        this.callbacks.onClearForm?.(formRef);
+      });
+      leftBox.appendChild(clearBtn);
     }
 
     const rightBox = document.createElement('div');
@@ -1043,8 +1222,11 @@ export class AutofillPopoverUI {
     pauseBtn.type = 'button';
     pauseBtn.className = 'afb-footer-btn';
     pauseBtn.dataset.iconOnly = 'true';
-    pauseBtn.title = 'Tạm tắt gợi ý tự động trên trang này';
-    pauseBtn.setAttribute('aria-label', 'Tạm tắt gợi ý tự động trên trang này');
+    pauseBtn.title = tr(lang, 'Tạm tắt gợi ý tự động trên trang này', 'Mute autofill on this site');
+    pauseBtn.setAttribute(
+      'aria-label',
+      tr(lang, 'Tạm tắt gợi ý tự động trên trang này', 'Mute autofill on this site'),
+    );
     pauseBtn.innerHTML = ICONS.eyeOff;
     pauseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1114,7 +1296,11 @@ export class AutofillPopoverUI {
     this.updateHoverPreview();
   }
 
-  private commitOption(option: SuggestionOption, singleFieldOnly: boolean): void {
+  private commitOption(
+    option: SuggestionOption,
+    singleFieldOnly: boolean,
+    onlyEmpty = false,
+  ): void {
     if (option.id === 'ai:vision-fill') {
       const container = this.currentForm?.container;
       this.closePopover();
@@ -1124,14 +1310,39 @@ export class AutofillPopoverUI {
       return;
     }
 
-    const assignments = singleFieldOnly ? option.singleAssignments : option.fullAssignments;
-    if (assignments.length === 0) return;
+    const baseAssignments = singleFieldOnly ? option.singleAssignments : option.fullAssignments;
+    const shouldKeepExisting =
+      onlyEmpty || (!singleFieldOnly && Boolean(this.currentState?.settings.preserveExistingValues));
+    const assignments = shouldKeepExisting
+      ? filterEmptyFieldAssignments(baseAssignments)
+      : baseAssignments;
+
+    if (assignments.length === 0) {
+      this.closePopover();
+      if (shouldKeepExisting && baseAssignments.length > 0) {
+        this.showToast('Tất cả các ô trong biểu mẫu đã có dữ liệu (giữ nguyên an toàn)');
+      }
+      return;
+    }
 
     const snapshot = applyFillAssignments(assignments, {
       onCascadeSettled: () => {
-        this.callbacks.onFillCommitted?.(assignments.length, option.secondaryLabel);
+        const commitMeta: FillCommitMeta = {
+      mode: option.section === 'profile' ? 'profile' : 'sample',
+      profileId: option.id.startsWith('profile:') ? option.id.slice('profile:'.length) : undefined,
+      elements: assignments.map((a) => a.field.element),
+    };
+    this.callbacks.onFillCommitted?.(assignments.length, option.secondaryLabel, commitMeta);
       },
     });
+
+    if (!singleFieldOnly && option.genderValue && this.currentForm?.container) {
+      const radioSnap = applyGenderRadioInContainer(this.currentForm.container, option.genderValue);
+      if (radioSnap.length > 0) {
+        snapshot.push(...radioSnap);
+      }
+    }
+
     this.closePopover();
 
     if (option.section === 'sample' && this.currentState) {
@@ -1161,10 +1372,20 @@ export class AutofillPopoverUI {
       copiedPassword = true;
     }
 
-    const countLabel = `Đã điền ${assignments.length} ô`;
-    const toastText = copiedPassword ? `${countLabel} · Đã sao chép mật khẩu` : countLabel;
+    const lang = this.currentState?.settings.uiLanguage;
+    const countLabel = shouldKeepExisting
+      ? tr(lang, `Đã điền ${assignments.length} ô trống`, `Filled ${assignments.length} empty fields`)
+      : tr(lang, `Đã điền ${assignments.length} ô`, `Filled ${assignments.length} fields`);
+    const toastText = copiedPassword
+      ? tr(lang, `${countLabel} · Đã sao chép mật khẩu`, `${countLabel} · Password copied`)
+      : countLabel;
     this.showToast(toastText, snapshot);
 
-    this.callbacks.onFillCommitted?.(assignments.length, option.secondaryLabel);
+    const commitMeta: FillCommitMeta = {
+      mode: option.section === 'profile' ? 'profile' : 'sample',
+      profileId: option.id.startsWith('profile:') ? option.id.slice('profile:'.length) : undefined,
+      elements: assignments.map((a) => a.field.element),
+    };
+    this.callbacks.onFillCommitted?.(assignments.length, option.secondaryLabel, commitMeta);
   }
 }

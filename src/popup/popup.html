@@ -16,17 +16,28 @@
   <body>
     <div class="popup-shell">
       <header class="popup-brand-bar">
-        <h1 class="brand-wordmark">AUTO-FILL BLANKET</h1>
-        <button
-          id="global-enabled"
-          type="button"
-          role="switch"
-          aria-checked="true"
-          aria-label="Bật hoặc tắt tiện ích trên toàn trình duyệt"
-          class="ui-switch brand-switch"
-        >
-          <span class="ui-switch-thumb"></span>
-        </button>
+        <h1 class="brand-wordmark">AUTOFILL BLANKET</h1>
+        <div class="popup-brand-actions">
+          <button
+            id="popup-lang-toggle"
+            type="button"
+            class="lang-pill-btn"
+            title="Chuyển ngôn ngữ Tiếng Việt / English"
+            aria-label="Switch language VI / EN"
+          >
+            EN
+          </button>
+          <button
+            id="global-enabled"
+            type="button"
+            role="switch"
+            aria-checked="true"
+            aria-label="Bật hoặc tắt tiện ích trên toàn trình duyệt"
+            class="ui-switch brand-switch"
+          >
+            <span class="ui-switch-thumb"></span>
+          </button>
+        </div>
       </header>
 
       <section class="popup-band site-band" aria-label="Trang web hiện tại">
@@ -79,6 +90,11 @@
         ></div>
       </section>
 
+      <section class="popup-band quick-copy-band" aria-label="Sao chép nhanh 1 chạm">
+        <span class="quick-copy-title">Sao chép nhanh</span>
+        <div id="quick-copy-chips" class="quick-copy-chips"></div>
+      </section>
+
       <footer class="popup-footer">
         <div class="region-bar" role="radiogroup" aria-label="Chọn nhanh khu vực FakeXYZ">
           <span class="region-bar-label">Vùng FakeXYZ</span>
@@ -103,6 +119,16 @@
             <path d="M12 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Z" />
             <path d="M5 18a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
             <path d="M19 15a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
+          </svg>
+        </button>
+        <button id="btn-toggle-xray" type="button" class="ui-btn ui-btn-ghost footer-studio-btn">
+          <span id="btn-toggle-xray-label">Soi nhận diện trường (X-Ray)</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+            <circle cx="12" cy="12" r="3" />
           </svg>
         </button>
         <button id="btn-capture-form" type="button" class="ui-btn ui-btn-ghost footer-studio-btn">

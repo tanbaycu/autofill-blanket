@@ -17,6 +17,7 @@ export type PaymentScenarioId =
 export type PaymentScenarioOutcome = 'success' | 'declined' | 'insufficient' | 'auth3ds' | 'expired';
 
 export type SampleLocale = 'vi' | 'us' | 'uk' | 'jp' | 'en';
+export type UILanguage = 'vi' | 'en';
 
 export type StandardFieldKind =
   | 'username'
@@ -87,7 +88,8 @@ export type FillableElement =
   | HTMLInputElement
   | HTMLTextAreaElement
   | HTMLSelectElement
-  | HTMLButtonElement;
+  | HTMLButtonElement
+  | HTMLElement;
 
 export interface CustomFieldRule {
   id: string;
@@ -131,10 +133,13 @@ export interface ExtensionSettings {
   autoPopupOnFocus: boolean;
   showInlineIcon: boolean;
   fillModeDefault: 'form' | 'field';
+  preserveExistingValues: boolean;
+  promptSaveOnSubmit: boolean;
   disabledDomains: string[];
   autoFillDomains: string[];
   siteBindings: SiteFieldBinding[];
   theme: 'system' | 'light' | 'dark';
+  uiLanguage: UILanguage;
 }
 
 export interface ExtensionState {
@@ -206,6 +211,7 @@ export interface FillAssignment {
 export interface FillSnapshotItem {
   element: FillableElement;
   previousValue: string;
+  previousChecked?: boolean;
 }
 
 export type ExtensionMessage =
@@ -227,6 +233,8 @@ export type ExtensionMessage =
   | { type: 'AI_TEST_CONNECTION'; aiSettings: AISettings }
   | { type: 'OPEN_SLASH_PALETTE' }
   | { type: 'BIND_CONTEXT_FIELD'; targetKind: StandardFieldKind | 'clear' }
+  | { type: 'CLEAR_ACTIVE_FORM' }
+  | { type: 'TOGGLE_XRAY_MODE' }
   | { type: 'CAPTURE_ACTIVE_FORM'; profileName?: string }
   | { type: 'TOGGLE_POPOVER' }
   | { type: 'GET_PAGE_STATUS' }
@@ -238,4 +246,5 @@ export interface PageStatusResponse {
   fillableCount: number;
   hasPaymentFields: boolean;
   isDisabledOnDomain: boolean;
+  xrayActive?: boolean;
 }
