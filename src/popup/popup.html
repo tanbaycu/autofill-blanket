@@ -49,6 +49,23 @@
         </button>
       </section>
 
+      <section class="popup-band autoload-band" aria-label="Tự động điền khi mở trang">
+        <div class="autoload-copy">
+          <span id="lbl-site-autoload" class="autoload-title">Tự điền khi mở trang này</span>
+          <span class="autoload-sub">Hữu ích cho localhost &amp; staging</span>
+        </div>
+        <button
+          id="site-autoload-enabled"
+          type="button"
+          role="switch"
+          aria-checked="false"
+          aria-labelledby="lbl-site-autoload"
+          class="ui-switch"
+        >
+          <span class="ui-switch-thumb"></span>
+        </button>
+      </section>
+
       <section class="popup-band profiles-band" aria-label="Hồ sơ mặc định">
         <header class="section-head">
           <h2 class="section-title">Hồ sơ đang dùng</h2>
@@ -63,6 +80,15 @@
       </section>
 
       <footer class="popup-footer">
+        <div class="region-bar" role="radiogroup" aria-label="Chọn nhanh khu vực FakeXYZ">
+          <span class="region-bar-label">Vùng FakeXYZ</span>
+          <div class="region-pills">
+            <button type="button" class="region-pill" data-locale="vi" role="radio" aria-checked="true">VN</button>
+            <button type="button" class="region-pill" data-locale="us" role="radio" aria-checked="false">US</button>
+            <button type="button" class="region-pill" data-locale="uk" role="radio" aria-checked="false">UK</button>
+            <button type="button" class="region-pill" data-locale="jp" role="radio" aria-checked="false">JP</button>
+          </div>
+        </div>
         <div class="actions" aria-label="Thao tác nhanh">
           <button id="btn-fill-default" type="button" class="ui-btn ui-btn-primary">
             Điền biểu mẫu
@@ -71,6 +97,14 @@
             FakeXYZ / Mẫu
           </button>
         </div>
+        <button id="btn-ai-fill" type="button" class="ui-btn ui-btn-ghost footer-studio-btn">
+          <span id="btn-ai-fill-label">Điền thông minh bằng AI Vision</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Z" />
+            <path d="M5 18a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
+            <path d="M19 15a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
+          </svg>
+        </button>
         <button id="btn-capture-form" type="button" class="ui-btn ui-btn-ghost footer-studio-btn">
           <span>Lưu biểu mẫu đang nhập thành hồ sơ</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

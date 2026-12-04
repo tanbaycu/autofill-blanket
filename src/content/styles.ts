@@ -511,6 +511,47 @@ export const SHADOW_STYLES = /* css */ `
     color: #ffffff;
   }
 
+  /* Chế độ siêu gọn dành riêng cho iframe thanh toán thấp (< 180px như Stripe Elements / Braintree) */
+  .afb-popover[data-compact="true"] {
+    min-width: 220px;
+    max-width: calc(100vw - 8px);
+    padding: 3px;
+  }
+
+  .afb-popover[data-compact="true"] .afb-list {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    max-height: 44px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .afb-popover[data-compact="true"] .afb-group {
+    flex-direction: row;
+    padding: 0;
+  }
+
+  .afb-popover[data-compact="true"] .afb-divider,
+  .afb-popover[data-compact="true"] .afb-footer,
+  .afb-popover[data-compact="true"] .afb-row-secondary,
+  .afb-popover[data-compact="true"] .afb-row-actions {
+    display: none;
+  }
+
+  .afb-popover[data-compact="true"] .afb-row {
+    min-height: 30px;
+    padding: 4px 8px;
+    width: auto;
+    flex-shrink: 0;
+  }
+
+  .afb-popover[data-compact="true"] .afb-row-icon {
+    width: 22px;
+    height: 22px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .afb-popover,
     .afb-trigger,

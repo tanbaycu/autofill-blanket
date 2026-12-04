@@ -1,8 +1,10 @@
+import { normalizeDomain } from '../shared/storage.js';
 import type {
   ClassificationResult,
   CustomFieldRule,
   FieldSignals,
   FillableElement,
+  SiteFieldBinding,
 } from '../shared/types.js';
 import { type ClassifyOptions, classifySignals } from './fieldPatterns.js';
 
@@ -229,6 +231,54 @@ export function extractElementSignals(
   };
 }
 
+/**
+ * Sinh khóa nhận diện ổn định cho phần tử nhập liệu trên một trang web để lưu quy tắc gán thủ công (`siteBindings`).
+ * Ưu tiên thuộc tính ngữ nghĩa ổn định (`id` -> `name` -> `data-afb-field` -> `placeholder` -> vị trí cục bộ).
+ */
+export function computeElementSelectorKey(el: FillableElement): string {
+  const tag = el.tagName.toLowerCase();
+  const id = (el.id ?? '').trim();
+  if (id && !/^\d+$/.test(id)) {
+    return `${tag}#${id}`;
+  }
+  const name = (el.getAttribute('name') ?? '').trim();
+  if (name) {
+    return `${tag}[name="${name}"]`;
+  }
+  const afbField = el.dataset?.afbField?.trim();
+  if (afbField) {
+    return `${tag}[data-afb-field="${afbField}"]`;
+  }
+  const placeholder = ('placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '').trim();
+  if (placeholder) {
+    return `${tag}[placeholder="${placeholder.slice(0, 48)}"]`;
+  }
+  const aria = (el.getAttribute('aria-label') ?? '').trim();
+  if (aria) {
+    return `${tag}[aria-label="${aria.slice(0, 48)}"]`;
+  }
+  const parent = el.parentElement;
+  const siblings = parent ? Array.from(parent.querySelectorAll(tag)) : [];
+  const idx = siblings.indexOf(el);
+  return `${tag}:nth(${idx >= 0 ? idx : 0})`;
+}
+
+export function matchSiteFieldBinding(
+  el: FillableElement,
+  hostname: string | undefined,
+  siteBindings: readonly SiteFieldBinding[] | undefined,
+): SiteFieldBinding | null {
+  if (!hostname || !siteBindings || siteBindings.length === 0) return null;
+  const cleanHost = normalizeDomain(hostname);
+  if (!cleanHost) return null;
+  const selectorKey = computeElementSelectorKey(el);
+  return (
+    siteBindings.find(
+      (b) => normalizeDomain(b.hostname) === cleanHost && b.selectorKey === selectorKey,
+    ) ?? null
+  );
+}
+
 export function classifyElement(
   el: FillableElement,
   customFields: readonly CustomFieldRule[] = [],
@@ -237,5 +287,17 @@ export function classifyElement(
   options: ClassifyOptions = {},
 ): ClassificationResult {
   const signals = extractElementSignals(el, hasPasswordSiblingBefore, hasNewPasswordInForm);
+
+  // Ưu tiên cao nhất cho quy tắc gán trường thủ công do người dùng chỉ định trực tiếp trên trang web này
+  const binding = matchSiteFieldBinding(el, options.hostname, options.siteBindings);
+  if (binding) {
+    return {
+      kind: binding.targetKind,
+      confidence: 1,
+      reason: `Đã gán trực tiếp trên ${normalizeDomain(options.hostname ?? '')}`,
+      labelText: signals.labelText || signals.placeholder || binding.fieldLabel,
+    };
+  }
+
   return classifySignals(signals, customFields, options);
 }

@@ -1,5 +1,5 @@
 import { DEFAULT_STATE, STATE_VERSION, STORAGE_KEY } from './constants.js';
-import type { ExtensionState, Profile } from './types.js';
+import type { ExtensionState, Profile, SiteFieldBinding, StandardFieldKind } from './types.js';
 
 const LOCAL_CHANGE_EVENT = 'afb-local-storage-state-changed';
 
@@ -80,11 +80,66 @@ export function normalizeState(raw: unknown): ExtensionState {
         Math.max(8, Number(candidate.sampleSettings?.passwordLength ?? DEFAULT_STATE.sampleSettings.passwordLength)),
       ),
     },
+    aiSettings: {
+      ...DEFAULT_STATE.aiSettings,
+      ...(candidate.aiSettings ?? {}),
+      enabled: Boolean(candidate.aiSettings?.enabled ?? DEFAULT_STATE.aiSettings.enabled),
+      provider:
+        candidate.aiSettings?.provider === 'openai' || candidate.aiSettings?.provider === 'gemini'
+          ? candidate.aiSettings.provider
+          : DEFAULT_STATE.aiSettings.provider,
+      apiKey: typeof candidate.aiSettings?.apiKey === 'string' ? candidate.aiSettings.apiKey.trim() : '',
+      baseUrl:
+        typeof candidate.aiSettings?.baseUrl === 'string' && candidate.aiSettings.baseUrl.trim()
+          ? candidate.aiSettings.baseUrl.trim()
+          : DEFAULT_STATE.aiSettings.baseUrl,
+      model:
+        typeof candidate.aiSettings?.model === 'string' && candidate.aiSettings.model.trim()
+          ? candidate.aiSettings.model.trim()
+          : DEFAULT_STATE.aiSettings.model,
+      captureScreenshot:
+        typeof candidate.aiSettings?.captureScreenshot === 'boolean'
+          ? candidate.aiSettings.captureScreenshot
+          : DEFAULT_STATE.aiSettings.captureScreenshot,
+      includeProfileContext:
+        typeof candidate.aiSettings?.includeProfileContext === 'boolean'
+          ? candidate.aiSettings.includeProfileContext
+          : DEFAULT_STATE.aiSettings.includeProfileContext,
+      customInstruction:
+        typeof candidate.aiSettings?.customInstruction === 'string'
+          ? candidate.aiSettings.customInstruction
+          : '',
+    },
     settings: {
       ...DEFAULT_STATE.settings,
       ...(candidate.settings ?? {}),
       disabledDomains: Array.isArray(candidate.settings?.disabledDomains)
         ? Array.from(new Set(candidate.settings.disabledDomains.map(normalizeDomain).filter(Boolean)))
+        : [],
+      autoFillDomains: Array.isArray(candidate.settings?.autoFillDomains)
+        ? Array.from(new Set(candidate.settings.autoFillDomains.map(normalizeDomain).filter(Boolean)))
+        : [],
+      siteBindings: Array.isArray(candidate.settings?.siteBindings)
+        ? candidate.settings.siteBindings
+            .filter(
+              (b): b is SiteFieldBinding =>
+                Boolean(
+                  b &&
+                    typeof b.hostname === 'string' &&
+                    typeof b.selectorKey === 'string' &&
+                    typeof b.targetKind === 'string' &&
+                    b.hostname.trim() &&
+                    b.selectorKey.trim(),
+                ),
+            )
+            .map((b, idx) => ({
+              id: typeof b.id === 'string' && b.id.trim() ? b.id : `bind-${idx + 1}`,
+              hostname: normalizeDomain(b.hostname),
+              selectorKey: b.selectorKey.trim(),
+              fieldLabel: typeof b.fieldLabel === 'string' ? b.fieldLabel.trim() : b.selectorKey.trim(),
+              targetKind: b.targetKind as StandardFieldKind,
+              createdAt: typeof b.createdAt === 'number' ? b.createdAt : Date.now(),
+            }))
         : [],
     },
   };
@@ -98,6 +153,12 @@ export function isDomainDisabled(state: ExtensionState, hostname: string): boole
   const clean = normalizeDomain(hostname);
   if (!clean) return false;
   return state.settings.disabledDomains.some((domain) => domain === clean);
+}
+
+export function isAutoFillOnLoadEnabled(state: ExtensionState, hostname: string): boolean {
+  const clean = normalizeDomain(hostname);
+  if (!clean) return false;
+  return state.settings.autoFillDomains.some((domain) => domain === clean);
 }
 
 /**
@@ -177,6 +238,21 @@ export async function setDomainDisabled(hostname: string, disabled: boolean): Pr
     set.delete(clean);
   }
   state.settings.disabledDomains = Array.from(set).sort();
+  return saveState(state);
+}
+
+export async function setDomainAutoFillOnLoad(hostname: string, enabled: boolean): Promise<ExtensionState> {
+  const state = await loadState();
+  const clean = normalizeDomain(hostname);
+  if (!clean) return state;
+
+  const set = new Set(state.settings.autoFillDomains);
+  if (enabled) {
+    set.add(clean);
+  } else {
+    set.delete(clean);
+  }
+  state.settings.autoFillDomains = Array.from(set).sort();
   return saveState(state);
 }
 

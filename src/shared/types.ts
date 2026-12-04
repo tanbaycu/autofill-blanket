@@ -1,7 +1,20 @@
+import type { AIPageContextSnapshot, AISettings } from '../ai/types.js';
+
+export type { AIProvider, AISettings } from '../ai/types.js';
+
 /**
  * Các loại trường dữ liệu chuẩn mà bộ nhận diện có thể ánh xạ trực tiếp từ hồ sơ người dùng.
  */
 export type CardBrand = 'visa' | 'mastercard' | 'amex' | 'jcb';
+
+export type PaymentScenarioId =
+  | CardBrand
+  | 'declined'
+  | 'insufficient'
+  | 'auth3ds'
+  | 'expired';
+
+export type PaymentScenarioOutcome = 'success' | 'declined' | 'insufficient' | 'auth3ds' | 'expired';
 
 export type SampleLocale = 'vi' | 'us' | 'uk' | 'jp' | 'en';
 
@@ -12,6 +25,7 @@ export type StandardFieldKind =
   | 'fullName'
   | 'firstName'
   | 'lastName'
+  | 'gender'
   | 'phone'
   | 'birthDate'
   | 'company'
@@ -46,6 +60,9 @@ export type PaymentFieldKind =
 export type FieldKind =
   | StandardFieldKind
   | PaymentFieldKind
+  | 'birthDay'
+  | 'birthMonth'
+  | 'birthYear'
   | 'currentPassword'
   | 'confirmPassword'
   | 'loginIdentifier'
@@ -53,6 +70,8 @@ export type FieldKind =
 
 export interface SandboxPaymentCard {
   brand: CardBrand;
+  scenarioId?: PaymentScenarioId;
+  scenarioOutcome?: PaymentScenarioOutcome;
   label: string;
   cardNumber: string;
   formattedNumber: string;
@@ -98,12 +117,23 @@ export interface SampleSettings {
   defaultCardBrand: CardBrand;
 }
 
+export interface SiteFieldBinding {
+  id: string;
+  hostname: string;
+  selectorKey: string;
+  fieldLabel: string;
+  targetKind: StandardFieldKind;
+  createdAt: number;
+}
+
 export interface ExtensionSettings {
   enabled: boolean;
   autoPopupOnFocus: boolean;
   showInlineIcon: boolean;
   fillModeDefault: 'form' | 'field';
   disabledDomains: string[];
+  autoFillDomains: string[];
+  siteBindings: SiteFieldBinding[];
   theme: 'system' | 'light' | 'dark';
 }
 
@@ -111,6 +141,7 @@ export interface ExtensionState {
   version: number;
   profiles: Profile[];
   sampleSettings: SampleSettings;
+  aiSettings: AISettings;
   settings: ExtensionSettings;
 }
 
@@ -179,15 +210,32 @@ export interface FillSnapshotItem {
 
 export type ExtensionMessage =
   | { type: 'FILL_ACTIVE_FORM'; profileId?: string }
-  | { type: 'FILL_SAMPLE_FORM' }
-  | { type: 'FILL_PAYMENT_CARD'; brand?: CardBrand }
+  | { type: 'FILL_SAMPLE_FORM'; samplePayload?: SamplePersona }
+  | {
+      type: 'FILL_PAYMENT_CARD';
+      brand?: CardBrand;
+      scenario?: PaymentScenarioId;
+      cardPayload?: SandboxPaymentCard;
+      samplePayload?: SamplePersona;
+    }
+  | { type: 'AI_FILL_TRIGGER' }
+  | {
+      type: 'AI_FILL_REQUEST';
+      snapshot: AIPageContextSnapshot;
+      profileId?: string;
+    }
+  | { type: 'AI_TEST_CONNECTION'; aiSettings: AISettings }
+  | { type: 'OPEN_SLASH_PALETTE' }
+  | { type: 'BIND_CONTEXT_FIELD'; targetKind: StandardFieldKind | 'clear' }
   | { type: 'CAPTURE_ACTIVE_FORM'; profileName?: string }
   | { type: 'TOGGLE_POPOVER' }
   | { type: 'GET_PAGE_STATUS' }
+  | { type: 'UPDATE_BADGE'; fillableCount: number; hasPaymentFields: boolean }
   | { type: 'OPEN_OPTIONS'; tab?: string };
 
 export interface PageStatusResponse {
   hostname: string;
   fillableCount: number;
+  hasPaymentFields: boolean;
   isDisabledOnDomain: boolean;
 }

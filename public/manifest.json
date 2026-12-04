@@ -24,6 +24,7 @@
     "type": "module"
   },
   "permissions": ["storage", "activeTab", "contextMenus"],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
@@ -37,7 +38,19 @@
       "suggested_key": {
         "default": "Alt+Shift+F"
       },
-      "description": "Điền nhanh biểu mẫu đang mở bằng hồ sơ mặc định"
+      "description": "Bật gợi ý hoặc điền nhanh biểu mẫu bằng hồ sơ mặc định"
+    },
+    "fill-fakexyz-form": {
+      "suggested_key": {
+        "default": "Alt+Shift+X"
+      },
+      "description": "Điền nhanh dữ liệu mẫu hoặc thẻ kiểm thử FakeXYZ"
+    },
+    "open-quick-palette": {
+      "suggested_key": {
+        "default": "Alt+K"
+      },
+      "description": "Mở bảng chèn nhanh Slash Palette (//) tại ô đang chọn"
     }
   }
 }

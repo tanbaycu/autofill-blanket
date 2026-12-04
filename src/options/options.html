@@ -51,6 +51,15 @@
             <span class="side-label">Dữ liệu mẫu</span>
           </button>
 
+          <button type="button" class="side-link" data-tab="ai">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Z" />
+              <path d="M5 18a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
+              <path d="M19 15a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
+            </svg>
+            <span class="side-label">AI Vision</span>
+          </button>
+
           <button type="button" class="side-link" data-tab="domains">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
@@ -263,7 +272,7 @@
                     </span>
                     <span class="template-tile-name">Giao hàng 3 cấp VN</span>
                     <span class="template-tile-meta">
-                      <span>9 ô · +84</span>
+                      <span>9 ô · Async</span>
                       <span class="tile-pill tile-pill-safe">Chặn PIN</span>
                     </span>
                   </button>
@@ -417,6 +426,26 @@
                 </button>
               </div>
               <div id="studio-profile-list" class="profile-cards-strip" role="listbox" aria-label="Danh sách hồ sơ"></div>
+
+              <div class="quick-setup-box">
+                <div class="quick-setup-head">
+                  <div>
+                    <h3 class="section-sub-heading">Thiết lập 1 chạm &amp; Dán thông minh (Smart Paste)</h3>
+                    <p class="band-sub">Tạo nhanh bộ hồ sơ chuẩn hoặc dán văn bản từ Zalo, CV, chữ ký email, hóa đơn VAT để tự bóc tách 15 trường hoàn toàn offline.</p>
+                  </div>
+                </div>
+                <div id="starter-templates-row" class="ai-preset-row" aria-label="Mẫu hồ sơ khởi tạo nhanh"></div>
+                <div class="smart-paste-wrap">
+                  <label for="smart-paste-input" class="sr-only">Dán văn bản thô để tự bóc tách hồ sơ</label>
+                  <textarea id="smart-paste-input" class="ui-textarea smart-paste-textarea" placeholder="Dán chữ ký email, thông tin giao hàng, CV hoặc thông tin xuất hóa đơn VAT vào đây..."></textarea>
+                  <div class="backup-actions">
+                    <button id="btn-smart-paste-new" type="button" class="ui-btn ui-btn-primary btn-compact">Tạo hồ sơ mới từ văn bản</button>
+                    <button id="btn-smart-paste-apply" type="button" class="ui-btn ui-btn-outline btn-compact">Đổ vào hồ sơ đang mở</button>
+                    <button id="btn-smart-paste-demo" type="button" class="ui-btn ui-btn-ghost btn-compact">Chèn văn bản mẫu</button>
+                  </div>
+                  <p id="smart-paste-status" class="ui-hint">Hỗ trợ bóc tách tự động Họ tên, Email, SĐT, Ngày sinh, MST, CCCD, Công ty, Chức danh và Địa chỉ 3 cấp VN.</p>
+                </div>
+              </div>
             </div>
 
             <div class="center-band editor-workspace">
@@ -451,6 +480,13 @@
                     <label for="edit-profile-domains" class="ui-label">Tên miền tự ưu tiên hồ sơ này</label>
                     <input id="edit-profile-domains" class="ui-input" type="text" placeholder="Ví dụ: github.com, linkedin.com, all4vn.id.vn" />
                     <p class="ui-hint">Khi truy cập các trang web này, hồ sơ sẽ tự động nổi lên đầu danh sách gợi ý.</p>
+                    <div class="macro-bar" aria-label="Chèn nhanh biến động vào ô đang nhập">
+                      <span class="macro-bar-label">Biến động (Macro):</span>
+                      <button type="button" class="ai-preset-chip macro-chip" data-macro="{{domain}}">{{domain}}</button>
+                      <button type="button" class="ai-preset-chip macro-chip" data-macro="{{rand4}}">{{rand4}}</button>
+                      <button type="button" class="ai-preset-chip macro-chip" data-macro="{{iso_date}}">{{iso_date}}</button>
+                      <button type="button" class="ai-preset-chip macro-chip" data-macro="{{uuid}}">{{uuid}}</button>
+                    </div>
                   </div>
                   <div class="ui-field">
                     <label for="pf-username" class="ui-label">Tên người dùng</label>
@@ -687,7 +723,126 @@
             </div>
           </section>
 
-          <!-- ==================== MÀN 4: NGOẠI LỆ VÀ SAO LƯU ==================== -->
+          <!-- ==================== MÀN 4: AI VISION & ĐỌC NGỮ CẢNH ==================== -->
+          <section id="panel-ai" class="view-panel single-pane" data-panel="ai" data-afb-ignore="true" hidden>
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">AI Vision &amp; Đọc ngữ cảnh giao diện</h2>
+                <p class="band-sub">
+                  Module <code>src/ai</code> kết hợp ảnh chụp giao diện thực tế (Vision) với cấu trúc biểu mẫu để hiểu chính xác các trường không nhãn, câu hỏi tự do, mức lương hay lý do ứng tuyển. Mật khẩu, CCCD, OTP và mã PIN luôn bị lọc sạch trước khi gửi.
+                </p>
+
+                <div class="settings-list">
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-ai-enabled" class="toggle-title">Bật điền thông minh bằng AI Vision</p>
+                      <p class="toggle-desc">Hiện tùy chọn AI Vision trong Inline Popover, Popup thanh công cụ và Menu chuột phải.</p>
+                    </div>
+                    <button id="cfg-ai-enabled" type="button" role="switch" aria-checked="false" aria-labelledby="lbl-ai-enabled" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-ai-provider-trigger" class="ui-label">Nhà cung cấp AI</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <div id="cfg-ai-provider-mount" class="select-w-md"></div>
+                      <div class="ai-preset-row" aria-label="Chọn nhanh mô hình AI">
+                        <button type="button" class="ai-preset-chip" data-ai-preset="gemini-2.5-flash">Gemini 2.5 Flash</button>
+                        <button type="button" class="ai-preset-chip" data-ai-preset="gemini-2.0-flash">Gemini 2.0 Flash</button>
+                        <button type="button" class="ai-preset-chip" data-ai-preset="gpt-4o-mini">GPT-4o Mini</button>
+                        <button type="button" class="ai-preset-chip" data-ai-preset="ollama-vision">Ollama Local Vision</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-ai-model" class="ui-label">Tên mô hình (Model)</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <input id="cfg-ai-model" class="ui-input" type="text" placeholder="gemini-2.5-flash" />
+                    </div>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-ai-base-url" class="ui-label">API Base URL</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <input id="cfg-ai-base-url" class="ui-input" type="url" placeholder="https://generativelanguage.googleapis.com/v1beta" />
+                      <p class="ui-hint">Dùng <code>http://localhost:11434/v1</code> cho Ollama hoặc <code>http://localhost:1234/v1</code> cho LM Studio (không cần API Key).</p>
+                    </div>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-ai-api-key" class="ui-label">API Key cục bộ</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <div class="ui-input-wrap">
+                        <input id="cfg-ai-api-key" class="ui-input has-pwd-toggle" type="password" autocomplete="off" placeholder="Nhập khóa API Gemini / OpenAI / OpenRouter" />
+                        <button id="btn-toggle-ai-key" type="button" class="ui-pwd-eye" aria-label="Hiện hoặc ẩn API Key"></button>
+                      </div>
+                      <p class="ui-hint">Chỉ lưu trong <code>chrome.storage.local</code> trên máy bạn và tự động ẩn khi xuất tệp sao lưu JSON.</p>
+                    </div>
+                  </div>
+
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-ai-vision" class="toggle-title">Đính kèm ảnh chụp giao diện (Vision)</p>
+                      <p class="toggle-desc">Tự ẩn tạm Popover, chụp ảnh vùng biểu mẫu (nén JPEG ≤ 1280px) để AI nhìn trực tiếp bố cục và tiêu đề cột.</p>
+                    </div>
+                    <button id="cfg-ai-vision" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-ai-vision" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-toggle-row">
+                    <div class="settings-toggle-copy">
+                      <p id="lbl-ai-profile" class="toggle-title">Đính kèm ngữ cảnh hồ sơ cá nhân</p>
+                      <p class="toggle-desc">Gửi tên, email, kỹ năng, địa chỉ để AI điền nhất quán — luôn loại bỏ mật khẩu và số CCCD.</p>
+                    </div>
+                    <button id="cfg-ai-profile" type="button" role="switch" aria-checked="true" aria-labelledby="lbl-ai-profile" class="ui-switch">
+                      <span class="ui-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <div class="settings-row">
+                    <div class="settings-row-label">
+                      <label for="cfg-ai-instruction" class="ui-label">Chỉ dẫn riêng cho AI</label>
+                    </div>
+                    <div class="settings-row-control">
+                      <textarea id="cfg-ai-instruction" class="ui-textarea" placeholder="Ví dụ: Trả lời ngắn gọn bằng tiếng Việt tự nhiên, chuyên nghiệp cho vị trí Product Designer / Senior Frontend."></textarea>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="backup-actions">
+                  <button id="btn-ai-test" type="button" class="ui-btn ui-btn-primary">Kiểm tra kết nối AI</button>
+                  <button id="btn-ai-run-playground" type="button" class="ui-btn ui-btn-outline">Điền thử biểu mẫu bằng AI Vision</button>
+                </div>
+                <p id="ai-test-status" class="ui-hint">Chưa kiểm tra kết nối.</p>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <div class="band-head-row">
+                  <h2 class="band-title">Xem trước gói Ngữ cảnh gửi cho AI</h2>
+                  <button id="btn-ai-refresh-context" type="button" class="ui-btn ui-btn-outline btn-compact">Quét lại ngữ cảnh</button>
+                </div>
+                <p class="band-sub">
+                  Kiểm chứng trực tiếp dữ liệu JSON (kèm tọa độ <code>rect</code>, tùy chọn <code>options</code> và các trường tự do) đã được lọc sạch mật khẩu &amp; CCCD từ biểu mẫu đang mở ở Phòng thử nghiệm.
+                </p>
+                <pre id="ai-context-preview" class="ai-context-pre"></pre>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== MÀN 5: NGOẠI LỆ VÀ SAO LƯU ==================== -->
           <section id="panel-domains" class="view-panel single-pane" data-panel="domains" data-afb-ignore="true" hidden>
             <div class="center-band settings-band">
               <div class="settings-column">
@@ -709,6 +864,33 @@
                     </button>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Trang web tự động điền ngay khi mở (Dev / Staging)</h2>
+                <p class="band-sub">
+                  Chỉ tự điền các ô trống khi tải trang trên các tên miền bạn chủ động cho phép (ví dụ <code>localhost</code>, <code>127.0.0.1</code>, <code>staging.app.vn</code>).
+                </p>
+                <div class="domain-add-bar">
+                  <div class="ui-field domain-input-field">
+                    <label for="autoload-domain-input" class="sr-only">Nhập tên miền tự điền khi mở trang</label>
+                    <input id="autoload-domain-input" class="ui-input" type="text" placeholder="Ví dụ: localhost hoặc staging.myapp.dev" />
+                  </div>
+                  <button id="btn-add-autoload-domain" type="button" class="ui-btn ui-btn-outline">Thêm trang tự điền</button>
+                </div>
+                <div id="autoload-domains-list" class="domain-list"></div>
+              </div>
+            </div>
+
+            <div class="center-band settings-band">
+              <div class="settings-column">
+                <h2 class="band-title">Các ô đã gán thủ công theo trang</h2>
+                <p class="band-sub">
+                  Nhấp chuột phải vào bất kỳ ô nhập liệu khó nhận diện nào trên web → <strong>Auto-Fill Blanket ▸ Gán ô đang chọn với trường</strong> để dạy tiện ích nhớ vĩnh viễn.
+                </p>
+                <div id="site-bindings-list" class="domain-list"></div>
               </div>
             </div>
 
@@ -757,7 +939,7 @@
                   <ol class="install-steps">
                     <li>Mở <code>chrome://extensions</code> hoặc <code>edge://extensions</code> và bật <strong>Developer mode</strong>.</li>
                     <li>Chọn <strong>Load unpacked</strong> trỏ vào thư mục <code>dist</code> của dự án (hoặc bấm <strong>Reload ↻</strong> nếu đã cài).</li>
-                    <li>Dùng phím tắt <code>Alt+Shift+F</code> bất cứ lúc nào để mở nhanh gợi ý điền trên mọi website.</li>
+                    <li>Phím tắt vận hành: <code>Alt+Shift+F</code> (mở gợi ý), <code>Alt+Shift+X</code> (điền FakeXYZ), <code>Alt+K</code> hoặc gõ <code>//</code> trong bất kỳ ô nào (Slash Palette chèn nhanh).</li>
                   </ol>
                 </div>
               </div>
@@ -788,7 +970,7 @@
             <rect x="3" y="14" width="7" height="7" rx="1.5" />
             <rect x="14" y="14" width="7" height="7" rx="1.5" />
           </svg>
-          <span>Thử nghiệm</span>
+          <span>Demo</span>
         </button>
 
         <button type="button" class="mobile-tab-item" data-tab="profiles">
@@ -806,7 +988,16 @@
             <path d="m8 21-4-4 4-4" />
             <path d="M4 17h16" />
           </svg>
-          <span>Dữ liệu mẫu</span>
+          <span>Mẫu</span>
+        </button>
+
+        <button type="button" class="mobile-tab-item" data-tab="ai">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 6 6 6 6 0 0 0-6 6 6 6 0 0 0-6-6 6 6 0 0 0 6-6Z" />
+            <path d="M5 18a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
+            <path d="M19 15a2 2 0 0 0 2 2 2 2 0 0 0-2 2 2 2 0 0 0-2-2 2 2 0 0 0 2-2Z" />
+          </svg>
+          <span>AI Vision</span>
         </button>
 
         <button type="button" class="mobile-tab-item" data-tab="domains">

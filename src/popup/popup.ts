@@ -1,12 +1,20 @@
+import { generateSamplePersona } from '../shared/generator.js';
 import {
+  isAutoFillOnLoadEnabled,
   isDomainDisabled,
   isDomainMatchedForProfile,
   loadState,
   normalizeDomain,
   saveState,
+  setDomainAutoFillOnLoad,
   setDomainDisabled,
 } from '../shared/storage.js';
-import type { ExtensionMessage, ExtensionState, PageStatusResponse } from '../shared/types.js';
+import type {
+  ExtensionMessage,
+  ExtensionState,
+  PageStatusResponse,
+  SampleLocale,
+} from '../shared/types.js';
 import {
   applyDocumentTheme,
   bindSwitch,
@@ -17,19 +25,24 @@ import {
 
 const globalSwitchBtn = document.getElementById('global-enabled') as HTMLButtonElement;
 const siteSwitchBtn = document.getElementById('site-enabled') as HTMLButtonElement;
+const siteAutoLoadSwitchBtn = document.getElementById('site-autoload-enabled') as HTMLButtonElement;
 const siteHostnameEl = document.getElementById('site-hostname') as HTMLSpanElement;
 const siteBadgeEl = document.getElementById('site-badge') as HTMLSpanElement;
 const siteStatusEl = document.getElementById('site-status') as HTMLSpanElement;
 const fillDefaultBtn = document.getElementById('btn-fill-default') as HTMLButtonElement;
 const fillSampleBtn = document.getElementById('btn-fill-sample') as HTMLButtonElement;
+const aiFillBtn = document.getElementById('btn-ai-fill') as HTMLButtonElement;
+const aiFillLabelEl = document.getElementById('btn-ai-fill-label') as HTMLSpanElement;
 const captureFormBtn = document.getElementById('btn-capture-form') as HTMLButtonElement;
 const profileListEl = document.getElementById('profile-list') as HTMLDivElement;
 const profileCountEl = document.getElementById('profile-count') as HTMLSpanElement;
 const openStudioBtn = document.getElementById('btn-open-studio') as HTMLButtonElement;
+const regionPills = Array.from(document.querySelectorAll<HTMLButtonElement>('.region-pill'));
 
 let state: ExtensionState;
 let activeTabId: number | null = null;
 let currentHostname = '';
+let pageHasPaymentFields = false;
 
 const CHECK_ICON_SVG =
   '<svg class="profile-row-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -118,10 +131,31 @@ function renderProfiles(): void {
   profileListEl.replaceChildren(fragment);
 }
 
+function syncRegionPills(): void {
+  const activeLocale = state.sampleSettings.locale === 'en' ? 'us' : state.sampleSettings.locale;
+  for (const pill of regionPills) {
+    pill.setAttribute('aria-checked', String(pill.dataset.locale === activeLocale));
+  }
+  aiFillLabelEl.textContent = state.aiSettings.enabled
+    ? `Điền bằng AI Vision (${state.aiSettings.model})`
+    : 'Cấu hình AI Vision (Đọc giao diện)';
+}
+
 async function init(): Promise<void> {
   initScrollbarAutohide();
   state = await loadState();
   applyDocumentTheme(state.settings.theme);
+  syncRegionPills();
+
+  for (const pill of regionPills) {
+    pill.addEventListener('click', async () => {
+      const nextLocale = pill.dataset.locale as SampleLocale | undefined;
+      if (!nextLocale) return;
+      state.sampleSettings.locale = nextLocale;
+      state = await saveState(state);
+      syncRegionPills();
+    });
+  }
 
   const globalSwitch = bindSwitch(globalSwitchBtn, state.settings.enabled, async (checked) => {
     state.settings.enabled = checked;
@@ -135,6 +169,11 @@ async function init(): Promise<void> {
     syncSiteBadge(checked);
   });
 
+  const siteAutoLoadSwitch = bindSwitch(siteAutoLoadSwitchBtn, false, async (checked) => {
+    if (!currentHostname) return;
+    state = await setDomainAutoFillOnLoad(currentHostname, checked);
+  });
+
   renderProfiles();
 
   if (typeof chrome !== 'undefined' && chrome.tabs?.query) {
@@ -145,14 +184,19 @@ async function init(): Promise<void> {
       const isEnabledOnSite = !isDomainDisabled(state, currentHostname);
       siteHostnameEl.textContent = currentHostname;
       siteSwitch.setChecked(isEnabledOnSite);
+      siteAutoLoadSwitch.setChecked(isAutoFillOnLoadEnabled(state, currentHostname));
       syncSiteBadge(isEnabledOnSite);
 
       const pageStatus = await sendTabMessage<PageStatusResponse>({ type: 'GET_PAGE_STATUS' });
       if (pageStatus) {
-        siteStatusEl.textContent =
-          pageStatus.fillableCount > 0
-            ? `Phát hiện ${pageStatus.fillableCount} ô có thể điền`
-            : 'Chưa thấy biểu mẫu hiển thị';
+        pageHasPaymentFields = Boolean(pageStatus.hasPaymentFields);
+        if (pageStatus.fillableCount > 0) {
+          siteStatusEl.textContent = pageHasPaymentFields
+            ? `Phát hiện ${pageStatus.fillableCount} ô (gồm thẻ kiểm thử FakeXYZ)`
+            : `Phát hiện ${pageStatus.fillableCount} ô có thể điền`;
+        } else {
+          siteStatusEl.textContent = 'Chưa thấy biểu mẫu hiển thị';
+        }
       } else {
         siteStatusEl.textContent = 'Tải lại trang để kích hoạt tiện ích';
       }
@@ -162,6 +206,7 @@ async function init(): Promise<void> {
       siteBadgeEl.className = 'ui-badge ui-badge-neutral';
       siteBadgeEl.textContent = 'Không hỗ trợ';
       siteSwitchBtn.disabled = true;
+      siteAutoLoadSwitchBtn.disabled = true;
       fillDefaultBtn.disabled = true;
       fillSampleBtn.disabled = true;
       captureFormBtn.disabled = true;
@@ -170,6 +215,7 @@ async function init(): Promise<void> {
     currentHostname = 'all4vn.id.vn';
     siteHostnameEl.textContent = currentHostname;
     siteStatusEl.textContent = 'Phát hiện 4 ô có thể điền (chế độ xem trước)';
+    siteAutoLoadSwitch.setChecked(isAutoFillOnLoadEnabled(state, currentHostname));
     syncSiteBadge(state.settings.enabled);
     renderProfiles();
   }
@@ -189,7 +235,23 @@ async function init(): Promise<void> {
   });
 
   fillSampleBtn.addEventListener('click', async () => {
-    await sendTabMessage({ type: 'FILL_SAMPLE_FORM' });
+    const samplePayload = generateSamplePersona(currentHostname, state.sampleSettings);
+    await sendTabMessage({ type: 'FILL_SAMPLE_FORM', samplePayload });
+    window.close();
+  });
+
+  aiFillBtn.addEventListener('click', async () => {
+    if (!state.aiSettings.enabled) {
+      if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+        const url = chrome.runtime.getURL('options.html#ai');
+        void chrome.tabs.create({ url });
+      } else {
+        window.open('./options.html#ai', '_blank');
+      }
+      window.close();
+      return;
+    }
+    await sendTabMessage({ type: 'AI_FILL_TRIGGER' });
     window.close();
   });
 

@@ -1564,6 +1564,102 @@ code {
   flex: 1;
 }
 
+.ai-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ai-preset-chip {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--foreground-soft);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.ai-preset-chip:hover {
+  background: var(--item-hover);
+  color: var(--foreground);
+}
+
+.ai-context-pre {
+  margin: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--secondary);
+  color: var(--foreground);
+  font-family: var(--mono-font);
+  font-size: 12px;
+  line-height: 1.55;
+  max-height: 340px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.quick-setup-box {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.smart-paste-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.smart-paste-textarea {
+  min-height: 88px;
+  background: var(--surface);
+}
+
+.macro-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.macro-bar-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.binding-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.binding-selector {
+  font-family: var(--mono-font);
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* ==================== MOBILE BOTTOM TAB BAR (< 1024px) ==================== */
 .mobile-tabbar {
   position: fixed;
@@ -1575,7 +1671,7 @@ code {
   background: var(--surface);
   border-top: 1px solid var(--border-strong);
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   z-index: 30;
 }
 

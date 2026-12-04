@@ -1,6 +1,6 @@
 import { removeVietnameseDiacritics } from '../shared/generator.js';
 import { formatCardNumberDisplay } from '../shared/paymentGenerator.js';
-import type { CardBrand, FillableElement } from '../shared/types.js';
+import type { CardBrand, FieldKind, FillableElement } from '../shared/types.js';
 
 export interface DateFormatHints {
   type?: string;
@@ -263,4 +263,146 @@ export function formatCardYearForElement(
   const maxLength = 'maxLength' in el && typeof el.maxLength === 'number' ? el.maxLength : -1;
   const placeholder = 'placeholder' in el && typeof el.placeholder === 'string' ? el.placeholder : '';
   return formatCardYearForConstraints(yearShort, yearFull, { maxLength, placeholder });
+}
+
+const COUNTRY_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ['vn', 'vnm', 'vietnam', 'viet nam', 'cong hoa xa hoi chu nghia viet nam'],
+  ['us', 'usa', 'united states', 'united states of america', 'hoa ky', 'my'],
+  ['gb', 'uk', 'gbr', 'united kingdom', 'great britain', 'vuong quoc anh', 'anh'],
+  ['jp', 'jpn', 'japan', 'nhat ban', 'nhat'],
+  ['sg', 'sgp', 'singapore'],
+  ['kr', 'kor', 'south korea', 'korea', 'han quoc'],
+  ['au', 'aus', 'australia', 'uc'],
+  ['ca', 'can', 'canada'],
+  ['fr', 'fra', 'france', 'phap'],
+  ['de', 'deu', 'germany', 'duc'],
+  ['th', 'tha', 'thailand', 'thai lan'],
+];
+
+const MONTH_NAME_GROUPS: readonly (readonly string[])[] = [
+  ['1', '01', 'jan', 'january', 'thang 1', 'thang 01'],
+  ['2', '02', 'feb', 'february', 'thang 2', 'thang 02'],
+  ['3', '03', 'mar', 'march', 'thang 3', 'thang 03'],
+  ['4', '04', 'apr', 'april', 'thang 4', 'thang 04'],
+  ['5', '05', 'may', 'thang 5', 'thang 05'],
+  ['6', '06', 'jun', 'june', 'thang 6', 'thang 06'],
+  ['7', '07', 'jul', 'july', 'thang 7', 'thang 07'],
+  ['8', '08', 'aug', 'august', 'thang 8', 'thang 08'],
+  ['9', '09', 'sep', 'sept', 'september', 'thang 9', 'thang 09'],
+  ['10', 'oct', 'october', 'thang 10'],
+  ['11', 'nov', 'november', 'thang 11'],
+  ['12', 'dec', 'december', 'thang 12'],
+];
+
+const GENDER_ALIAS_GROUPS: readonly (readonly string[])[] = [
+  ['nam', 'male', 'm', 'man', 'mr'],
+  ['nu', 'female', 'f', 'woman', 'ms', 'mrs'],
+  ['khac', 'other', 'non binary', 'unspecified'],
+];
+
+function cleanSimpleOption(raw: string): string {
+  return removeVietnameseDiacritics(raw)
+    .toLowerCase()
+    .replace(/[.,()/_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function matchesAliasGroup(
+  candidateA: string,
+  candidateB: string,
+  target: string,
+  groups: readonly (readonly string[])[],
+): boolean {
+  const normTarget = cleanSimpleOption(target);
+  const group = groups.find((g) => g.includes(normTarget));
+  if (!group) return false;
+  const a = cleanSimpleOption(candidateA);
+  const b = cleanSimpleOption(candidateB);
+  return group.some(
+    (alias) =>
+      a === alias ||
+      b === alias ||
+      (alias.length >= 3 && (b.includes(alias) || a.includes(alias))),
+  );
+}
+
+/**
+ * Bộ so khớp tùy chọn `<select>` / Custom Combobox thông minh theo từng loại trường thực tế:
+ * - Quốc gia: khớp chéo mã ISO-2/ISO-3 và tên song ngữ Việt - Anh (`US` <-> `United States` <-> `Hoa Kỳ`).
+ * - Tháng (`cardExpiryMonth` / `birthMonth`): khớp `08` <-> `8` <-> `Tháng 8` <-> `08 - August`.
+ * - Năm (`cardExpiryYear` / `birthYear`): khớp 2 số <-> 4 số (`29` <-> `2029`).
+ * - Ngày (`birthDay`): khớp `04` <-> `4` <-> `Ngày 4`.
+ * - Giới tính (`gender`): khớp `Nam`/`Male`/`M` và `Nữ`/`Female`/`F`.
+ * - Địa danh hành chính VN (`city`/`district`/`ward`): dùng chuẩn hóa hành chính chống nhầm Quận 1 / Quận 10.
+ */
+export function matchesSelectOption(
+  optionValue: string,
+  optionText: string,
+  targetValue: string,
+  kind?: FieldKind,
+): boolean {
+  const target = targetValue.trim();
+  if (!target) return false;
+
+  const valNorm = cleanSimpleOption(optionValue);
+  const textNorm = cleanSimpleOption(optionText);
+  const targetNorm = cleanSimpleOption(target);
+
+  if (valNorm === targetNorm || textNorm === targetNorm) {
+    return true;
+  }
+
+  if (kind === 'country') {
+    if (matchesAliasGroup(optionValue, optionText, target, COUNTRY_ALIAS_GROUPS)) {
+      return true;
+    }
+  }
+
+  if (kind === 'cardExpiryMonth' || kind === 'birthMonth') {
+    const targetNum = Number(target.replace(/\D/g, ''));
+    if (targetNum >= 1 && targetNum <= 12) {
+      const group = MONTH_NAME_GROUPS[targetNum - 1];
+      const optDigits = (optionValue.trim().match(/^\d{1,2}$/)?.[0] ?? optionText.match(/\b(\d{1,2})\b/)?.[1]);
+      if (optDigits && Number(optDigits) === targetNum) return true;
+      if (group.some((alias) => valNorm === alias || textNorm === alias || (alias.length >= 3 && textNorm.includes(alias)))) {
+        return true;
+      }
+      return false;
+    }
+  }
+
+  if (kind === 'cardExpiryYear' || kind === 'birthYear') {
+    const tDigits = target.replace(/\D/g, '');
+    const tShort = tDigits.slice(-2);
+    const vDigits = optionValue.replace(/\D/g, '');
+    const txtDigits = optionText.replace(/\D/g, '');
+    if (tDigits.length === 4) {
+      return vDigits === tDigits || txtDigits === tDigits || vDigits === tShort || txtDigits === tShort;
+    }
+    if (tDigits.length === 2) {
+      return vDigits === tDigits || vDigits.endsWith(tDigits) || txtDigits === tDigits || txtDigits.endsWith(tDigits);
+    }
+  }
+
+  if (kind === 'birthDay') {
+    const tNum = Number(target.replace(/\D/g, ''));
+    const vNum = Number(optionValue.replace(/\D/g, ''));
+    const txtNum = Number(optionText.replace(/\D/g, ''));
+    if (tNum >= 1 && tNum <= 31) {
+      return vNum === tNum || txtNum === tNum;
+    }
+  }
+
+  if (kind === 'gender') {
+    if (matchesAliasGroup(optionValue, optionText, target, GENDER_ALIAS_GROUPS)) {
+      return true;
+    }
+    return false;
+  }
+
+  return (
+    matchesAdministrativeOption(optionValue, target) ||
+    matchesAdministrativeOption(optionText, target)
+  );
 }

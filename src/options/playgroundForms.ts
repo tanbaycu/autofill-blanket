@@ -1,4 +1,4 @@
-import { isValidLuhn } from '../shared/paymentGenerator.js';
+import { identifySandboxScenario, isValidLuhn } from '../shared/paymentGenerator.js';
 import {
   attachPasswordEyeButton,
   createCustomSelect,
@@ -37,27 +37,44 @@ const CITY_OPTIONS = [
   { value: '31 - Thành phố Hải Phòng', label: '31 - Thành phố Hải Phòng' },
 ] as const;
 
-const DISTRICT_OPTIONS = [
-  { value: 'Q. 1', label: 'Q. 1' },
-  { value: 'Q. Cầu Giấy', label: 'Q. Cầu Giấy' },
-  { value: 'Q. Hải Châu', label: 'Q. Hải Châu' },
-  { value: 'Q. Ninh Kiều', label: 'Q. Ninh Kiều' },
-  { value: 'Q. Ngô Quyền', label: 'Q. Ngô Quyền' },
-] as const;
+const DISTRICTS_BY_CITY: Record<string, ReadonlyArray<{ value: string; label: string }>> = {
+  '79 - Thành phố Hồ Chí Minh': [
+    { value: 'Q. 10', label: 'Q. 10' },
+    { value: 'Q. 1', label: 'Q. 1' },
+    { value: 'Q. 3', label: 'Q. 3' },
+  ],
+  '01 - Thành phố Hà Nội': [
+    { value: 'Q. Cầu Giấy', label: 'Q. Cầu Giấy' },
+    { value: 'Q. Ba Đình', label: 'Q. Ba Đình' },
+  ],
+  '48 - Thành phố Đà Nẵng': [
+    { value: 'Q. Hải Châu', label: 'Q. Hải Châu' },
+    { value: 'Q. Sơn Trà', label: 'Q. Sơn Trà' },
+  ],
+  '92 - Thành phố Cần Thơ': [{ value: 'Q. Ninh Kiều', label: 'Q. Ninh Kiều' }],
+  '31 - Thành phố Hải Phòng': [{ value: 'Q. Ngô Quyền', label: 'Q. Ngô Quyền' }],
+};
 
-const WARD_OPTIONS = [
-  { value: 'P. Bến Nghé', label: 'P. Bến Nghé' },
-  { value: 'P. Dịch Vọng Hậu', label: 'P. Dịch Vọng Hậu' },
-  { value: 'P. Thạch Thang', label: 'P. Thạch Thang' },
-  { value: 'P. Tân An', label: 'P. Tân An' },
-  { value: 'P. Máy Tơ', label: 'P. Máy Tơ' },
-] as const;
+const WARDS_BY_DISTRICT: Record<string, ReadonlyArray<{ value: string; label: string }>> = {
+  'Q. 1': [
+    { value: 'P. Bến Thành', label: 'P. Bến Thành' },
+    { value: 'P. Bến Nghé', label: 'P. Bến Nghé' },
+  ],
+  'Q. 10': [{ value: 'P. 12', label: 'P. 12' }],
+  'Q. 3': [{ value: 'P. Võ Thị Sáu', label: 'P. Võ Thị Sáu' }],
+  'Q. Cầu Giấy': [{ value: 'P. Dịch Vọng Hậu', label: 'P. Dịch Vọng Hậu' }],
+  'Q. Ba Đình': [{ value: 'P. Điện Biên', label: 'P. Điện Biên' }],
+  'Q. Hải Châu': [{ value: 'P. Thạch Thang', label: 'P. Thạch Thang' }],
+  'Q. Sơn Trà': [{ value: 'P. An Hải Bắc', label: 'P. An Hải Bắc' }],
+  'Q. Ninh Kiều': [{ value: 'P. Tân An', label: 'P. Tân An' }],
+  'Q. Ngô Quyền': [{ value: 'P. Máy Tơ', label: 'P. Máy Tơ' }],
+};
 
 const COUNTRY_OPTIONS = [
-  { value: 'United States', label: 'United States (US)' },
-  { value: 'Việt Nam', label: 'Việt Nam (VN)' },
-  { value: 'United Kingdom', label: 'United Kingdom (UK)' },
-  { value: 'Japan', label: 'Japan (JP)' },
+  { value: 'US', label: 'United States (US)' },
+  { value: 'VN', label: 'Việt Nam (VN)' },
+  { value: 'GB', label: 'United Kingdom (UK)' },
+  { value: 'JP', label: 'Japan (JP)' },
 ] as const;
 
 function randomVerificationImageCode(): string {
@@ -421,6 +438,40 @@ export function renderPlaygroundForm(
     `;
 
     const formEl = mountEl.querySelector<HTMLFormElement>('#pg-form-checkout')!;
+    let districtTimer: number | null = null;
+    let wardTimer: number | null = null;
+
+    const wardSelect: CustomSelectController = createCustomSelect({
+      id: 'ck-ward',
+      options: [],
+      value: '',
+      placeholder: 'Chọn quận/huyện trước',
+      ariaLabel: 'Phường / Xã',
+      afbFieldName: 'ward',
+      onChange: () => onValueChange(),
+    });
+
+    const districtSelect: CustomSelectController = createCustomSelect({
+      id: 'ck-district',
+      options: [],
+      value: '',
+      placeholder: 'Chọn tỉnh/TP trước',
+      ariaLabel: 'Quận / Huyện',
+      afbFieldName: 'district',
+      onChange: (districtVal) => {
+        if (wardTimer !== null) window.clearTimeout(wardTimer);
+        wardSelect.setOptions([], districtVal ? 'Đang tải phường/xã...' : 'Chọn quận/huyện trước');
+        if (districtVal && WARDS_BY_DISTRICT[districtVal]) {
+          wardTimer = window.setTimeout(() => {
+            wardTimer = null;
+            wardSelect.setOptions(WARDS_BY_DISTRICT[districtVal], 'Chọn phường, xã');
+            onValueChange();
+          }, 100);
+        }
+        onValueChange();
+      },
+    });
+
     const citySelect: CustomSelectController = createCustomSelect({
       id: 'ck-city',
       options: CITY_OPTIONS,
@@ -428,31 +479,30 @@ export function renderPlaygroundForm(
       placeholder: 'Chọn tỉnh, thành phố',
       ariaLabel: 'Tỉnh / Thành phố',
       afbFieldName: 'city',
-      onChange: () => onValueChange(),
-    });
-    const districtSelect: CustomSelectController = createCustomSelect({
-      id: 'ck-district',
-      options: DISTRICT_OPTIONS,
-      value: '',
-      placeholder: 'Chọn quận, huyện',
-      ariaLabel: 'Quận / Huyện',
-      afbFieldName: 'district',
-      onChange: () => onValueChange(),
-    });
-    const wardSelect: CustomSelectController = createCustomSelect({
-      id: 'ck-ward',
-      options: WARD_OPTIONS,
-      value: '',
-      placeholder: 'Chọn phường, xã',
-      ariaLabel: 'Phường / Xã',
-      afbFieldName: 'ward',
-      onChange: () => onValueChange(),
+      onChange: (cityVal) => {
+        if (districtTimer !== null) window.clearTimeout(districtTimer);
+        if (wardTimer !== null) window.clearTimeout(wardTimer);
+        districtSelect.setOptions([], cityVal ? 'Đang tải quận/huyện...' : 'Chọn tỉnh/TP trước');
+        wardSelect.setOptions([], 'Chọn quận/huyện trước');
+        if (cityVal && DISTRICTS_BY_CITY[cityVal]) {
+          districtTimer = window.setTimeout(() => {
+            districtTimer = null;
+            districtSelect.setOptions(DISTRICTS_BY_CITY[cityVal], 'Chọn quận, huyện');
+            onValueChange();
+          }, 100);
+        }
+        onValueChange();
+      },
     });
 
     formEl.querySelector('#ck-city-mount')!.appendChild(citySelect.root);
     formEl.querySelector('#ck-district-mount')!.appendChild(districtSelect.root);
     formEl.querySelector('#ck-ward-mount')!.appendChild(wardSelect.root);
     cleanups.push(
+      () => {
+        if (districtTimer !== null) window.clearTimeout(districtTimer);
+        if (wardTimer !== null) window.clearTimeout(wardTimer);
+      },
       () => citySelect.destroy(),
       () => districtSelect.destroy(),
       () => wardSelect.destroy(),
@@ -689,14 +739,30 @@ export function renderPlaygroundForm(
       const luhnOk = isValidLuhn(vals.cc_number);
       const expOk = /^\d{2}\/\d{2,4}$/.test(vals.cc_exp.trim());
       const cvcOk = /^\d{3,4}$/.test(vals.cc_csc.trim());
+      const scenario = identifySandboxScenario(vals.cc_number);
 
       resultEl.hidden = false;
-      if (luhnOk && expOk && cvcOk) {
-        resultEl.dataset.tone = 'ok';
-        resultEl.textContent = `Hợp lệ Luhn 100%: Thẻ Sandbox (${vals.cc_number}), hạn ${vals.cc_exp}, CVV ${vals.cc_csc} sẵn sàng test cổng thanh toán.`;
-      } else {
+      if (!luhnOk || !expOk || !cvcOk) {
         resultEl.dataset.tone = 'warn';
-        resultEl.textContent = 'Hãy nhấn vào ô Số thẻ để chọn thẻ Visa/Mastercard/Amex hoặc thẻ Luhn FakeXYZ.';
+        resultEl.textContent = 'Hãy nhấn vào ô Số thẻ để chọn thẻ Visa/Mastercard/Amex, thẻ Declined/3DS hoặc thẻ Luhn FakeXYZ.';
+        return;
+      }
+
+      if (scenario && scenario.outcome === 'declined') {
+        resultEl.dataset.tone = 'warn';
+        resultEl.textContent = `Luhn 100% · Cổng giả lập trả về: generic_decline (${scenario.label}) — sẵn sàng test luồng báo lỗi từ chối.`;
+      } else if (scenario && scenario.outcome === 'insufficient') {
+        resultEl.dataset.tone = 'warn';
+        resultEl.textContent = `Luhn 100% · Cổng giả lập trả về: insufficient_funds (${scenario.label}).`;
+      } else if (scenario && scenario.outcome === 'auth3ds') {
+        resultEl.dataset.tone = 'ok';
+        resultEl.textContent = `Luhn 100% · Cổng giả lập kích hoạt thử thách 3D Secure / SCA (${scenario.label}).`;
+      } else if (scenario && scenario.outcome === 'expired') {
+        resultEl.dataset.tone = 'warn';
+        resultEl.textContent = `Luhn 100% · Cổng giả lập trả về: expired_card (${scenario.label}).`;
+      } else {
+        resultEl.dataset.tone = 'ok';
+        resultEl.textContent = `Hợp lệ Luhn 100%: ${scenario?.label ?? 'Thẻ Luhn FakeXYZ'} (${vals.cc_number}), hạn ${vals.cc_exp}, CVV ${vals.cc_csc}, quốc gia ${vals.country || 'N/A'}.`;
       }
     });
 
@@ -745,6 +811,16 @@ export function renderPlaygroundForm(
         <div class="ui-field">
           <label for="cs-github" class="ui-label">Link GitHub</label>
           <input id="cs-github" class="ui-input" name="github" type="text" autocomplete="off" />
+        </div>
+
+        <div class="ui-field">
+          <label for="cs-salary" class="ui-label">Mức lương mong muốn (AI hiểu ngữ cảnh)</label>
+          <input id="cs-salary" class="ui-input" name="expected_salary" type="text" placeholder="Ví dụ: 35 - 45 triệu VND" autocomplete="off" />
+        </div>
+
+        <div class="ui-field">
+          <label for="cs-motivation" class="ui-label">Lý do ứng tuyển Senior Frontend</label>
+          <input id="cs-motivation" class="ui-input" name="motivation" type="text" placeholder="AI Vision tự sinh theo vị trí trên trang" autocomplete="off" />
         </div>
 
         <div class="ui-field field-span-2">

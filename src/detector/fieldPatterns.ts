@@ -4,11 +4,14 @@ import type {
   CustomFieldRule,
   FieldSignals,
   PaymentFieldKind,
+  SiteFieldBinding,
   StandardFieldKind,
 } from '../shared/types.js';
 
 export interface ClassifyOptions {
   enablePaymentSandbox?: boolean;
+  hostname?: string;
+  siteBindings?: readonly SiteFieldBinding[];
 }
 
 /**
@@ -159,6 +162,57 @@ const SEARCH_COUPON_PATTERNS: RegExp[] = [
   /\bma khuyen mai\b/,
 ];
 
+/**
+ * Chặn các ô không phải dữ liệu cá nhân (tài khoản ngân hàng, số tiền, số lượng, tên sản phẩm, mã đơn hàng)
+ * và các ô chat / bình luận / AI prompt / trình soạn code để không bao giờ bật gợi ý gây phiền ngoài đời thực.
+ */
+const NON_PERSONAL_COMMERCE_PATTERNS: RegExp[] = [
+  /\bso tai khoan\b/,
+  /\btai khoan ngan hang\b/,
+  /\bbank account\b/,
+  /\biban\b/,
+  /\bswift code\b/,
+  /\brouting number\b/,
+  /\bso tien\b/,
+  /\bgia ban\b/,
+  /\bdon gia\b/,
+  /\bamount\b/,
+  /\bprice\b/,
+  /\bso luong\b/,
+  /\bquantity\b/,
+  /\bqty\b/,
+  /\bten san pham\b/,
+  /\bproduct name\b/,
+  /\bten cua hang\b/,
+  /\bshop name\b/,
+  /\bstore name\b/,
+  /\bten du an\b/,
+  /\bproject name\b/,
+  /\bten khoa hoc\b/,
+  /\bma don hang\b/,
+  /\border id\b/,
+  /\btracking number\b/,
+];
+
+const CHAT_CODE_EDITOR_PATTERNS: RegExp[] = [
+  /\bprompt\b/,
+  /\bask anything\b/,
+  /\bhoi bat cu\b/,
+  /\bchat\b/,
+  /\bbinh luan\b/,
+  /\bcomment\b/,
+  /\btra loi\b/,
+  /\breply\b/,
+  /\btin nhan\b/,
+  /\bcommit message\b/,
+  /\bmarkdown\b/,
+  /\bcode editor\b/,
+  /\bsql\b/,
+  /\bjson\b/,
+  /\bnoi dung bai viet\b/,
+  /\btieu de bai viet\b/,
+];
+
 const CURRENT_PASSWORD_PATTERNS: RegExp[] = [
   /\bmat khau hien tai\b/,
   /\bmat khau cu\b/,
@@ -267,7 +321,7 @@ const FIRST_NAME_PATTERNS: RegExp[] = [
   /\bfirstname\b/,
   /\bgiven name\b/,
   /\bten goi\b/,
-  /^ten\b/,
+  /^ten(?:\s*\*)?$/,
 ];
 
 const LAST_NAME_PATTERNS: RegExp[] = [
@@ -276,7 +330,38 @@ const LAST_NAME_PATTERNS: RegExp[] = [
   /\bfamily name\b/,
   /\bsurname\b/,
   /\bho va ten dem\b/,
-  /^ho\b/,
+  /^ho(?:\s*\*)?$/,
+];
+
+const GENDER_PATTERNS: RegExp[] = [
+  /\bgioi tinh\b/,
+  /\bgender\b/,
+  /\bsex\b/,
+];
+
+const BIRTH_DAY_PATTERNS: RegExp[] = [
+  /\bngay sinh\s*\(?ngay\)?\b/,
+  /\bbirth day\b/,
+  /\bbirthday day\b/,
+  /\bbday day\b/,
+  /\bdob day\b/,
+  /^ngay(?:\s*\*)?$/,
+];
+
+const BIRTH_MONTH_PATTERNS: RegExp[] = [
+  /\bthang sinh\b/,
+  /\bbirth month\b/,
+  /\bbday month\b/,
+  /\bdob month\b/,
+  /^thang(?:\s*\*)?$/,
+];
+
+const BIRTH_YEAR_PATTERNS: RegExp[] = [
+  /\bnam sinh\b/,
+  /\bbirth year\b/,
+  /\bbday year\b/,
+  /\bdob year\b/,
+  /^nam(?:\s*\*)?$/,
 ];
 
 const BIRTH_DATE_PATTERNS: RegExp[] = [
@@ -411,7 +496,10 @@ const BIO_PATTERNS: RegExp[] = [
   /\bmessage\b/,
 ];
 
-const AUTOCOMPLETE_MAP: Record<string, StandardFieldKind | PaymentFieldKind | 'excluded'> = {
+const AUTOCOMPLETE_MAP: Record<
+  string,
+  StandardFieldKind | PaymentFieldKind | 'birthDay' | 'birthMonth' | 'birthYear' | 'excluded'
+> = {
   username: 'username',
   email: 'email',
   'current-password': 'password',
@@ -419,9 +507,13 @@ const AUTOCOMPLETE_MAP: Record<string, StandardFieldKind | PaymentFieldKind | 'e
   name: 'fullName',
   'given-name': 'firstName',
   'family-name': 'lastName',
+  sex: 'gender',
   tel: 'phone',
   'tel-national': 'phone',
   bday: 'birthDate',
+  'bday-day': 'birthDay',
+  'bday-month': 'birthMonth',
+  'bday-year': 'birthYear',
   organization: 'company',
   'organization-title': 'jobTitle',
   'street-address': 'address',
@@ -689,6 +781,24 @@ export function classifySignals(
     };
   }
 
+  if (matchesAny(primaryText, NON_PERSONAL_COMMERCE_PATTERNS)) {
+    return {
+      kind: 'excluded',
+      confidence: 0.95,
+      reason: 'Ô số tài khoản / số tiền / số lượng / thông tin sản phẩm',
+      labelText: displayLabel,
+    };
+  }
+
+  if (matchesAny(primaryText, CHAT_CODE_EDITOR_PATTERNS)) {
+    return {
+      kind: 'excluded',
+      confidence: 0.94,
+      reason: 'Ô bình luận / hội thoại / soạn thảo nội dung',
+      labelText: displayLabel,
+    };
+  }
+
   // Ô định danh đăng nhập gộp (ví dụ "Email hoặc Số điện thoại", "Tên đăng nhập / Email")
   if (matchesAny(primaryText, LOGIN_IDENTIFIER_PATTERNS)) {
     return {
@@ -714,7 +824,10 @@ export function classifySignals(
   }
 
   if (acToken && AUTOCOMPLETE_MAP[acToken] && AUTOCOMPLETE_MAP[acToken] !== 'excluded') {
-    const mapped = AUTOCOMPLETE_MAP[acToken] as StandardFieldKind;
+    const mapped = AUTOCOMPLETE_MAP[acToken] as Exclude<
+      (typeof AUTOCOMPLETE_MAP)[string],
+      'excluded'
+    >;
     return {
       kind: mapped,
       confidence: 0.94,
@@ -723,14 +836,20 @@ export function classifySignals(
     };
   }
 
-  // Đối chiếu bộ từ điển song ngữ Việt - Anh (ưu tiên các trường đặc thù: MST, CCCD, Phường/Quận/Tỉnh trước địa chỉ chung)
-  const orderedMatchers: Array<[StandardFieldKind, readonly RegExp[], number]> = [
+  // Đối chiếu bộ từ điển song ngữ Việt - Anh (ưu tiên trường đặc thù trước trường chung)
+  const orderedMatchers: Array<
+    [StandardFieldKind | 'birthDay' | 'birthMonth' | 'birthYear', readonly RegExp[], number]
+  > = [
     ['taxId', TAX_ID_PATTERNS, 0.94],
     ['identityId', IDENTITY_ID_PATTERNS, 0.94],
     ['email', EMAIL_PATTERNS, 0.93],
     ['username', USERNAME_PATTERNS, 0.9],
     ['phone', PHONE_PATTERNS, 0.91],
+    ['birthDay', BIRTH_DAY_PATTERNS, 0.92],
+    ['birthMonth', BIRTH_MONTH_PATTERNS, 0.92],
+    ['birthYear', BIRTH_YEAR_PATTERNS, 0.92],
     ['birthDate', BIRTH_DATE_PATTERNS, 0.9],
+    ['gender', GENDER_PATTERNS, 0.9],
     ['postalCode', POSTAL_CODE_PATTERNS, 0.9],
     ['ward', WARD_PATTERNS, 0.9],
     ['district', DISTRICT_PATTERNS, 0.9],
@@ -755,15 +874,6 @@ export function classifySignals(
         labelText: displayLabel,
       };
     }
-  }
-
-  if (signals.tagName === 'textarea') {
-    return {
-      kind: 'bio',
-      confidence: 0.72,
-      reason: 'Ô văn bản nhiều dòng (Ghi chú / Giới thiệu)',
-      labelText: displayLabel || 'Ghi chú',
-    };
   }
 
   return {

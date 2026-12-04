@@ -135,6 +135,9 @@ export function captureFilledFieldsFromContainer(
 
   const captured: Partial<Record<StandardFieldKind, string>> = {};
   let seenPassword = false;
+  let splitDay = '';
+  let splitMonth = '';
+  let splitYear = '';
 
   for (const el of rawElements) {
     // Tuyệt đối không thu thập số thẻ/CVV vào hồ sơ cá nhân khi dùng Smart Capture
@@ -162,6 +165,19 @@ export function captureFilledFieldsFromContainer(
     ).trim();
     if (!rawVal) continue;
 
+    if (result.kind === 'birthDay') {
+      splitDay = rawVal.replace(/\D/g, '').padStart(2, '0');
+      continue;
+    }
+    if (result.kind === 'birthMonth') {
+      splitMonth = rawVal.replace(/\D/g, '').padStart(2, '0');
+      continue;
+    }
+    if (result.kind === 'birthYear') {
+      splitYear = rawVal.replace(/\D/g, '');
+      continue;
+    }
+
     if (result.kind === 'currentPassword') {
       if (!captured.password) captured.password = rawVal;
       continue;
@@ -181,6 +197,10 @@ export function captureFilledFieldsFromContainer(
     if (!captured[result.kind]) {
       captured[result.kind] = rawVal;
     }
+  }
+
+  if (!captured.birthDate && splitDay && splitMonth && splitYear.length === 4) {
+    captured.birthDate = `${splitDay}/${splitMonth}/${splitYear}`;
   }
 
   return captured;

@@ -12,6 +12,7 @@ import {
   formatCardNumberForConstraints,
   formatPhoneForConstraints,
   matchesAdministrativeOption,
+  matchesSelectOption,
   normalizeAdministrativeName,
 } from '../src/filler/valueFormatter.js';
 import { DEFAULT_STATE } from '../src/shared/constants.js';
@@ -318,4 +319,48 @@ test('normalizeState chuẩn hóa locale cũ "en" thành "us" và bật mặc đ
   assert.equal(normalized.sampleSettings.locale, 'us');
   assert.equal(normalized.sampleSettings.enablePaymentSandbox, true);
   assert.equal(normalized.sampleSettings.defaultCardBrand, 'visa');
+});
+
+test('buildProfileAssignments tự tách ngày sinh thành 3 ô birthDay / birthMonth / birthYear và điền gender', () => {
+  const day = fakeField('birthDay');
+  const month = fakeField('birthMonth');
+  const year = fakeField('birthYear');
+  const gender = fakeField('gender');
+  const form: DetectedForm = {
+    container: {} as HTMLElement,
+    activeField: day,
+    fields: [day, month, year, gender],
+  };
+
+  const assignments = buildProfileAssignments(form, DEFAULT_STATE.profiles[0], 'form');
+  assert.equal(assignments.length, 4);
+  assert.equal(assignments[0].value, '14');
+  assert.equal(assignments[1].value, '06');
+  assert.equal(assignments[2].value, '1998');
+  assert.equal(assignments[3].value, 'Nam');
+});
+
+test('matchesSelectOption khớp chéo mã quốc gia ISO-2/ISO-3, tháng tên tiếng Anh/Việt, năm 2/4 số và giới tính', () => {
+  // Quốc gia ISO-2 <-> tên đầy đủ
+  assert.equal(matchesSelectOption('US', 'United States (US)', 'United States', 'country'), true);
+  assert.equal(matchesSelectOption('VN', 'Việt Nam (VN)', 'Việt Nam', 'country'), true);
+  assert.equal(matchesSelectOption('GB', 'United Kingdom', 'United Kingdom', 'country'), true);
+  assert.equal(matchesSelectOption('JP', 'Japan', 'Japan', 'country'), true);
+  assert.equal(matchesSelectOption('US', 'United States', 'Việt Nam', 'country'), false);
+
+  // Tháng hết hạn / tháng sinh
+  assert.equal(matchesSelectOption('8', '08 - August', '08', 'cardExpiryMonth'), true);
+  assert.equal(matchesSelectOption('08', 'Tháng 8', '08', 'birthMonth'), true);
+  assert.equal(matchesSelectOption('aug', 'August', '08', 'cardExpiryMonth'), true);
+  assert.equal(matchesSelectOption('09', 'September', '08', 'cardExpiryMonth'), false);
+
+  // Năm 2 số <-> 4 số & Ngày
+  assert.equal(matchesSelectOption('29', '2029', '2029', 'cardExpiryYear'), true);
+  assert.equal(matchesSelectOption('2029', '2029', '29', 'cardExpiryYear'), true);
+  assert.equal(matchesSelectOption('4', 'Ngày 04', '04', 'birthDay'), true);
+
+  // Giới tính song ngữ
+  assert.equal(matchesSelectOption('M', 'Male', 'Nam', 'gender'), true);
+  assert.equal(matchesSelectOption('F', 'Female', 'Nữ', 'gender'), true);
+  assert.equal(matchesSelectOption('M', 'Male', 'Nữ', 'gender'), false);
 });

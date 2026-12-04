@@ -1,7 +1,9 @@
 import { normalizeSignalText } from '../detector/fieldPatterns.js';
+import { expandDynamicMacros } from '../shared/macroEngine.js';
 import type {
   DetectedField,
   DetectedForm,
+  FieldKind,
   FillAssignment,
   FillSnapshotItem,
   FillableElement,
@@ -16,7 +18,8 @@ import {
   formatCardNumberForElement,
   formatCardYearForElement,
   formatPhoneForElement,
-  matchesAdministrativeOption,
+  matchesSelectOption,
+  parseBirthDateParts,
 } from './valueFormatter.js';
 
 const PAYMENT_KINDS = new Set<string>([
@@ -98,6 +101,13 @@ function getValueFromFields(
   if (kind === 'loginIdentifier') {
     return resolveLoginIdentifierValue(fields, field.labelText);
   }
+  if (kind === 'birthDay' || kind === 'birthMonth' || kind === 'birthYear') {
+    const parsed = fields.birthDate ? parseBirthDateParts(fields.birthDate) : null;
+    if (!parsed) return '';
+    if (kind === 'birthDay') return parsed.day;
+    if (kind === 'birthMonth') return parsed.month;
+    return parsed.year;
+  }
   if (kind === 'custom' || isPaymentFieldKind(kind)) {
     return '';
   }
@@ -147,6 +157,7 @@ export function buildProfileAssignments(
   form: DetectedForm,
   profile: Profile,
   mode: 'form' | 'field',
+  hostname: string = typeof window !== 'undefined' ? window.location.hostname : '',
 ): FillAssignment[] {
   const targetFields = mode === 'field' ? [form.activeField] : form.fields;
 
@@ -157,19 +168,29 @@ export function buildProfileAssignments(
       ? domPasswordField.element.value
       : undefined;
 
+  // Mở rộng biến động cho password ĐÚNG 1 LẦN để cặp Mật khẩu + Xác nhận mật khẩu luôn khớp nhau 100%
+  const resolvedPassword = profile.fields.password?.trim()
+    ? expandDynamicMacros(profile.fields.password.trim(), hostname)
+    : undefined;
+  const effectiveProfileFields =
+    resolvedPassword !== undefined && resolvedPassword !== profile.fields.password
+      ? { ...profile.fields, password: resolvedPassword }
+      : profile.fields;
+
   const assignments: FillAssignment[] = [];
   for (const field of targetFields) {
     let rawValue = '';
     if (field.kind === 'custom' && field.customFieldId) {
       rawValue = profile.customFields.find((cf) => cf.id === field.customFieldId)?.value?.trim() ?? '';
       if (!rawValue && field.fallbackKind) {
-        rawValue = getValueFromFields(profile.fields, { ...field, kind: field.fallbackKind }, existingDomPassword);
+        rawValue = getValueFromFields(effectiveProfileFields, { ...field, kind: field.fallbackKind }, existingDomPassword);
       }
     } else {
-      rawValue = getValueFromFields(profile.fields, field, existingDomPassword);
+      rawValue = getValueFromFields(effectiveProfileFields, field, existingDomPassword);
     }
 
-    const adapted = adaptValueForElement(field, rawValue);
+    const expanded = rawValue ? expandDynamicMacros(rawValue, hostname) : '';
+    const adapted = adaptValueForElement(field, expanded);
     if (!adapted) continue;
     assignments.push({
       field,
@@ -337,35 +358,51 @@ export function buildStrongPasswordAssignments(
 
 /**
  * Ghi giá trị vào phần tử form tương thích với React (16-19), Vue v-model, Angular, AntD/MUI và HTML thuần.
+ * Trả về `true` nếu áp dụng thành công, hoặc `false` nếu `<select>` / Custom Combobox chưa nạp kịp option (dùng cho cascade bất đồng bộ).
  */
-export function setNativeControlValue(el: FillableElement, value: string): void {
+export function setNativeControlValue(
+  el: FillableElement,
+  value: string,
+  kind?: FieldKind,
+): boolean {
   if (el instanceof HTMLButtonElement && el.getAttribute('role') === 'combobox') {
-    el.dispatchEvent(new CustomEvent('afb:set-value', { detail: value, bubbles: true }));
-    return;
+    delete el.dataset.afbMatched;
+    el.dispatchEvent(
+      new CustomEvent('afb:set-value', {
+        detail: { value, kind },
+        bubbles: true,
+      }),
+    );
+    if (el.dataset.afbMatched === 'false') {
+      return false;
+    }
+    return true;
   }
 
   const previousValue = el.value;
 
   if (el instanceof HTMLSelectElement) {
-    const matchedOption = Array.from(el.options).find(
-      (opt) =>
-        matchesAdministrativeOption(opt.value, value) ||
-        matchesAdministrativeOption(opt.textContent ?? '', value),
+    const matchedOption = Array.from(el.options).find((opt) =>
+      matchesSelectOption(opt.value, opt.textContent ?? '', value, kind),
     );
-    if (matchedOption) {
-      const selectSetter = Object.getOwnPropertyDescriptor(
-        HTMLSelectElement.prototype,
-        'value',
-      )?.set;
-      if (selectSetter) {
-        selectSetter.call(el, matchedOption.value);
-      } else {
-        el.value = matchedOption.value;
-      }
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!matchedOption) {
+      return false;
     }
-    return;
+    const selectSetter = Object.getOwnPropertyDescriptor(
+      HTMLSelectElement.prototype,
+      'value',
+    )?.set;
+    if (selectSetter) {
+      selectSetter.call(el, matchedOption.value);
+    } else {
+      el.value = matchedOption.value;
+    }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    if (typeof document !== 'undefined' && document.activeElement !== el) {
+      el.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+    }
+    return true;
   }
 
   const proto =
@@ -392,30 +429,139 @@ export function setNativeControlValue(el: FillableElement, value: string): void 
       : new Event('input', { bubbles: true, cancelable: true });
   el.dispatchEvent(inputEvent);
   el.dispatchEvent(new Event('change', { bubbles: true, cancelable: true }));
+
+  // Phát sự kiện blur nhẹ cho các ô anh em không đang focus để React Hook Form / Formik / AntD xóa cảnh báo đỏ tức thì
+  if (typeof document !== 'undefined' && document.activeElement !== el) {
+    el.dispatchEvent(new FocusEvent('blur', { bubbles: false }));
+  }
+  return true;
+}
+
+let activeCascadeCleanup: (() => void) | null = null;
+
+function readControlCurrentValue(el: FillableElement): string {
+  return el instanceof HTMLButtonElement ? el.dataset.value ?? '' : el.value;
 }
 
 /**
- * Áp dụng danh sách gán giá trị vào DOM và trả về snapshot để hỗ trợ tính năng Hoàn tác (Undo) 1 lần bấm.
+ * Áp dụng danh sách gán giá trị vào DOM và trả về snapshot để hỗ trợ Hoàn tác (Undo) 1 lần bấm.
+ * Tích hợp bộ theo dõi bất đồng bộ (Async Cascading Select Engine):
+ * - Nếu ô `<select>` hoặc Custom Combobox phụ thuộc (ví dụ Quận/Huyện, Phường/Xã, Bang) chưa có tùy chọn ngay lúc điền
+ *   vì trang web đang chờ API sau khi chọn Tỉnh/Quốc gia, engine sẽ lắng nghe MutationObserver tối đa 2.6 giây
+ *   và tự hoàn tất ngay khi danh sách tùy chọn xuất hiện.
  */
-export function applyFillAssignments(assignments: readonly FillAssignment[]): FillSnapshotItem[] {
+export function applyFillAssignments(
+  assignments: readonly FillAssignment[],
+  options?: { cascadeTimeoutMs?: number; onCascadeSettled?: (count: number) => void },
+): FillSnapshotItem[] {
+  if (activeCascadeCleanup) {
+    activeCascadeCleanup();
+    activeCascadeCleanup = null;
+  }
+
   const snapshot: FillSnapshotItem[] = [];
+  const pendingCascade: Array<{ assignment: FillAssignment; previousValue: string }> = [];
 
   for (const item of assignments) {
-    const prev =
-      item.field.element instanceof HTMLButtonElement
-        ? item.field.element.dataset.value ?? ''
-        : item.field.element.value;
-    snapshot.push({
-      element: item.field.element,
-      previousValue: prev,
+    const prev = readControlCurrentValue(item.field.element);
+    const applied = setNativeControlValue(item.field.element, item.value, item.field.kind);
+    if (applied) {
+      snapshot.push({
+        element: item.field.element,
+        previousValue: prev,
+      });
+    } else {
+      pendingCascade.push({
+        assignment: item,
+        previousValue: prev,
+      });
+    }
+  }
+
+  if (
+    pendingCascade.length > 0 &&
+    typeof MutationObserver !== 'undefined' &&
+    typeof window !== 'undefined'
+  ) {
+    const timeoutMs = options?.cascadeTimeoutMs ?? 2600;
+    const observeRoot =
+      pendingCascade[0].assignment.field.element.closest('form, .afb-form-scope, [role="dialog"]') ??
+      document.body;
+
+    let settledCount = 0;
+    let timerId: number | null = null;
+
+    const cleanup = () => {
+      observer.disconnect();
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+        timerId = null;
+      }
+      if (activeCascadeCleanup === cleanup) {
+        activeCascadeCleanup = null;
+      }
+    };
+
+    const flushPending = () => {
+      let progressed = true;
+      while (progressed && pendingCascade.length > 0) {
+        progressed = false;
+        for (let i = 0; i < pendingCascade.length; i += 1) {
+          const entry = pendingCascade[i];
+          const el = entry.assignment.field.element;
+          if (!el.isConnected) {
+            pendingCascade.splice(i, 1);
+            i -= 1;
+            continue;
+          }
+          const ok = setNativeControlValue(el, entry.assignment.value, entry.assignment.field.kind);
+          if (ok) {
+            snapshot.push({
+              element: el,
+              previousValue: entry.previousValue,
+            });
+            pendingCascade.splice(i, 1);
+            i -= 1;
+            settledCount += 1;
+            progressed = true;
+          }
+        }
+      }
+      if (settledCount > 0 && pendingCascade.length === 0) {
+        options?.onCascadeSettled?.(settledCount);
+        cleanup();
+      }
+    };
+
+    const observer = new MutationObserver(() => {
+      flushPending();
     });
-    setNativeControlValue(item.field.element, item.value);
+
+    if (observeRoot) {
+      observer.observe(observeRoot, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['disabled', 'data-options-version'],
+      });
+      timerId = window.setTimeout(() => {
+        if (settledCount > 0) {
+          options?.onCascadeSettled?.(settledCount);
+        }
+        cleanup();
+      }, timeoutMs);
+      activeCascadeCleanup = cleanup;
+    }
   }
 
   return snapshot;
 }
 
 export function restoreFillSnapshot(snapshot: readonly FillSnapshotItem[]): void {
+  if (activeCascadeCleanup) {
+    activeCascadeCleanup();
+    activeCascadeCleanup = null;
+  }
   for (const item of snapshot) {
     if (item.element.isConnected) {
       setNativeControlValue(item.element, item.previousValue);

@@ -1,5 +1,5 @@
-import { matchesAdministrativeOption } from '../filler/valueFormatter.js';
-import type { ExtensionSettings } from './types.js';
+import { matchesSelectOption } from '../filler/valueFormatter.js';
+import type { ExtensionSettings, FieldKind } from './types.js';
 
 interface AvatarPalette {
   lightBg: string;
@@ -196,6 +196,7 @@ export interface CustomSelectController {
   trigger: HTMLButtonElement;
   getValue: () => string;
   setValue: (nextValue: string, emit?: boolean) => void;
+  setOptions: (nextOptions: readonly SelectOptionItem[], nextPlaceholder?: string) => void;
   destroy: () => void;
 }
 
@@ -240,19 +241,23 @@ export function createCustomSelect(config: {
   trigger.insertAdjacentHTML('beforeend', CHEVRON_DOWN_SVG);
   root.appendChild(trigger);
 
+  let currentOptions: SelectOptionItem[] = [...config.options];
+  let currentPlaceholder = config.placeholder ?? 'Chọn một mục';
+  let optionsVersion = 0;
   let currentValue = config.value;
   let isOpen = false;
   let highlightedIndex = 0;
   let menuEl: HTMLDivElement | null = null;
+  trigger.dataset.optionsVersion = '0';
 
   function renderTriggerLabel(): void {
-    const matched = config.options.find((opt) => opt.value === currentValue);
+    const matched = currentOptions.find((opt) => opt.value === currentValue);
     if (matched) {
       valueSpan.textContent = matched.label;
       delete trigger.dataset.placeholder;
       trigger.dataset.value = matched.value;
     } else {
-      valueSpan.textContent = config.placeholder ?? 'Chọn một mục';
+      valueSpan.textContent = currentPlaceholder;
       trigger.dataset.placeholder = 'true';
       trigger.dataset.value = '';
     }
@@ -314,25 +319,25 @@ export function createCustomSelect(config: {
   }
 
   function selectByIndex(idx: number): void {
-    const item = config.options[idx];
+    const item = currentOptions[idx];
     if (!item) return;
     setValue(item.value, true);
     closeMenu(true);
   }
 
   function openMenu(): void {
-    if (isOpen) return;
+    if (isOpen || currentOptions.length === 0) return;
     isOpen = true;
     trigger.setAttribute('aria-expanded', 'true');
 
-    const selectedIdx = config.options.findIndex((o) => o.value === currentValue);
+    const selectedIdx = currentOptions.findIndex((o) => o.value === currentValue);
     highlightedIndex = selectedIdx >= 0 ? selectedIdx : 0;
 
     menuEl = document.createElement('div');
     menuEl.className = 'ui-select-menu';
     menuEl.setAttribute('role', 'listbox');
 
-    config.options.forEach((opt, idx) => {
+    currentOptions.forEach((opt, idx) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'ui-select-option';
@@ -376,19 +381,49 @@ export function createCustomSelect(config: {
     }
   }
 
-  // Cho phép domFiller cập nhật giá trị Custom Select qua sự kiện tùy biến (hỗ trợ chuẩn hóa địa danh hành chính VN)
+  function setOptions(nextOptions: readonly SelectOptionItem[], nextPlaceholder?: string): void {
+    currentOptions = [...nextOptions];
+    if (typeof nextPlaceholder === 'string') {
+      currentPlaceholder = nextPlaceholder;
+    }
+    if (currentValue && !currentOptions.some((o) => o.value === currentValue)) {
+      currentValue = '';
+    }
+    if (isOpen) {
+      closeMenu(false);
+    }
+    renderTriggerLabel();
+    optionsVersion += 1;
+    trigger.dataset.optionsVersion = String(optionsVersion);
+  }
+
+  // Cho phép domFiller cập nhật giá trị Custom Select qua sự kiện tùy biến (hỗ trợ chuẩn hóa ISO, tháng/năm, địa danh VN)
   trigger.addEventListener('afb:set-value', (event) => {
-    const custom = event as CustomEvent<string>;
-    if (typeof custom.detail === 'string') {
-      const target = custom.detail.trim();
-      const hit = config.options.find(
-        (opt) =>
-          matchesAdministrativeOption(opt.value, target) ||
-          matchesAdministrativeOption(opt.label, target),
-      );
-      if (hit) {
-        setValue(hit.value, true);
-      }
+    const custom = event as CustomEvent<string | { value: string; kind?: FieldKind }>;
+    const rawDetail = custom.detail;
+    const target =
+      typeof rawDetail === 'string'
+        ? rawDetail.trim()
+        : rawDetail && typeof rawDetail.value === 'string'
+          ? rawDetail.value.trim()
+          : '';
+    const fieldKind =
+      rawDetail && typeof rawDetail === 'object' ? rawDetail.kind : undefined;
+
+    if (!target) {
+      setValue('', true);
+      trigger.dataset.afbMatched = 'true';
+      return;
+    }
+
+    const hit = currentOptions.find((opt) =>
+      matchesSelectOption(opt.value, opt.label, target, fieldKind),
+    );
+    if (hit) {
+      setValue(hit.value, true);
+      trigger.dataset.afbMatched = 'true';
+    } else {
+      trigger.dataset.afbMatched = 'false';
     }
   });
 
@@ -410,12 +445,16 @@ export function createCustomSelect(config: {
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      highlightedIndex = (highlightedIndex + 1) % config.options.length;
-      syncHighlight();
+      if (currentOptions.length > 0) {
+        highlightedIndex = (highlightedIndex + 1) % currentOptions.length;
+        syncHighlight();
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      highlightedIndex = (highlightedIndex - 1 + config.options.length) % config.options.length;
-      syncHighlight();
+      if (currentOptions.length > 0) {
+        highlightedIndex = (highlightedIndex - 1 + currentOptions.length) % currentOptions.length;
+        syncHighlight();
+      }
     } else if (e.key === 'Enter') {
       e.preventDefault();
       selectByIndex(highlightedIndex);
@@ -432,6 +471,7 @@ export function createCustomSelect(config: {
     trigger,
     getValue: () => currentValue,
     setValue,
+    setOptions,
     destroy: () => closeMenu(false),
   };
 }

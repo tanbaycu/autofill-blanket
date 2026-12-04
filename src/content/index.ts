@@ -1,4 +1,10 @@
-import { isElementFillable } from '../detector/fieldClassifier.js';
+import {
+  applyAIFillSuggestions,
+  extractFormAIContext,
+  requestAIFillPlan,
+  type AIFillPlanResponse,
+} from '../ai/index.js';
+import { computeElementSelectorKey, isElementFillable } from '../detector/fieldClassifier.js';
 import {
   captureFilledFieldsFromContainer,
   findPrimaryFormOnPage,
@@ -9,10 +15,14 @@ import {
   buildPaymentCardAssignments,
   buildProfileAssignments,
   buildSampleAssignments,
+  isPaymentFieldKind,
 } from '../filler/domFiller.js';
+import { FIELD_LABELS_VI } from '../shared/constants.js';
 import { getOrCreateStickySamplePersona } from '../shared/generator.js';
-import { buildPresetSandboxCard } from '../shared/paymentGenerator.js';
+import { extractSlashTrigger } from '../shared/macroEngine.js';
+import { buildPresetSandboxCard, buildScenarioSandboxCard } from '../shared/paymentGenerator.js';
 import {
+  isAutoFillOnLoadEnabled,
   isDomainDisabled,
   isDomainMatchedForProfile,
   loadState,
@@ -28,7 +38,12 @@ import type {
   ExtensionState,
   FillableElement,
   PageStatusResponse,
+  PaymentScenarioId,
   Profile,
+  SamplePersona,
+  SandboxPaymentCard,
+  SiteFieldBinding,
+  StandardFieldKind,
 } from '../shared/types.js';
 import { AutofillPopoverUI } from './popoverUI.js';
 
@@ -64,14 +79,19 @@ function bootstrapContentEngine(): void {
   }
   window.__AFB_CONTENT_MOUNTED__ = true;
 
+  const isSubFrame = window !== window.top;
   let state: ExtensionState | null = null;
   let activeElement: FillableElement | null = null;
+  let lastContextElement: FillableElement | null = null;
+  let hasRunAutoLoadFill = false;
   let rafId: number | null = null;
+  let badgeTimerId: number | null = null;
+  let lastBadgeSignature = '';
 
   const ui = new AutofillPopoverUI({
-    onOpenOptions: () => {
+    onOpenOptions: (tab) => {
       if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-        chrome.runtime.sendMessage({ type: 'OPEN_OPTIONS' }).catch(() => {
+        chrome.runtime.sendMessage({ type: 'OPEN_OPTIONS', tab }).catch(() => {
           // Bỏ qua khi đang mở trực tiếp trong trang Studio
         });
       }
@@ -86,6 +106,9 @@ function bootstrapContentEngine(): void {
     },
     onCaptureForm: (container) => {
       void captureFormAsProfile(container);
+    },
+    onTriggerAIFill: (container) => {
+      void fillFormWithAI(container);
     },
     onFillCommitted: (count, sourceLabel) => {
       window.__AFB_PLAYGROUND_HOOK__?.onFill?.(count, sourceLabel);
@@ -109,10 +132,103 @@ function bootstrapContentEngine(): void {
     return !isDomainDisabled(state, window.location.hostname);
   }
 
-  function getClassifyOptions(): { enablePaymentSandbox: boolean } {
+  function getClassifyOptions(): {
+    enablePaymentSandbox: boolean;
+    hostname: string;
+    siteBindings: readonly SiteFieldBinding[];
+  } {
     return {
       enablePaymentSandbox: state?.sampleSettings.enablePaymentSandbox !== false,
+      hostname: window.location.hostname,
+      siteBindings: state?.settings.siteBindings ?? [],
     };
+  }
+
+  function openQuickSlashOnElement(target: FillableElement | null): boolean {
+    if (!state || !target || !isElementFillable(target)) return false;
+    if (target.closest('[data-afb-ignore="true"]')) return false;
+    activeElement = target;
+    const currentVal = target instanceof HTMLButtonElement ? target.dataset.value ?? '' : target.value;
+    const detectedSlash = extractSlashTrigger(currentVal);
+    const slashInfo = detectedSlash ?? {
+      prefixBefore: target instanceof HTMLTextAreaElement && currentVal.trim() ? `${currentVal.trimEnd()} ` : '',
+      query: '',
+    };
+    ui.openSlashPalette(target, state, slashInfo);
+    return true;
+  }
+
+  async function bindContextElementToKind(targetKind: StandardFieldKind | 'clear'): Promise<void> {
+    if (!state) return;
+    const candidate =
+      (lastContextElement && lastContextElement.isConnected ? lastContextElement : null) ??
+      (activeElement && activeElement.isConnected ? activeElement : null) ??
+      (isElementFillable(document.activeElement) ? document.activeElement : null);
+
+    if (!candidate) {
+      ui.showToast('Hãy nhấp chuột phải trực tiếp vào ô nhập cần gán trường');
+      return;
+    }
+
+    const hostname = normalizeDomain(window.location.hostname) || 'local';
+    const selectorKey = computeElementSelectorKey(candidate);
+    const nextBindings = state.settings.siteBindings.filter(
+      (b) => !(normalizeDomain(b.hostname) === hostname && b.selectorKey === selectorKey),
+    );
+
+    if (targetKind === 'clear') {
+      state.settings.siteBindings = nextBindings;
+      state = await saveState(state);
+      ui.showToast(`Đã gỡ gán thủ công trên ô ${selectorKey}`);
+      return;
+    }
+
+    const label = FIELD_LABELS_VI[targetKind] ?? targetKind;
+    nextBindings.push({
+      id: `bind-${Date.now()}`,
+      hostname,
+      selectorKey,
+      fieldLabel: label,
+      targetKind,
+      createdAt: Date.now(),
+    });
+    state.settings.siteBindings = nextBindings;
+    state = await saveState(state);
+    ui.showToast(`Đã nhớ ô này là "${label}" trên ${hostname}`);
+    handleFocusOrActivate(candidate, true);
+  }
+
+  function runAutoFillOnPageLoadIfEnabled(): void {
+    if (hasRunAutoLoadFill || isSubFrame || !state || !canRunOnCurrentPage()) return;
+    if (!isAutoFillOnLoadEnabled(state, window.location.hostname)) return;
+    hasRunAutoLoadFill = true;
+
+    window.setTimeout(() => {
+      if (!state || !canRunOnCurrentPage()) return;
+      const form = findPrimaryFormOnPage(collectAllCustomFields(state), getClassifyOptions());
+      if (!form) return;
+
+      const hostname = window.location.hostname;
+      const profile =
+        state.profiles.find((p) => isDomainMatchedForProfile(p, hostname)) ??
+        state.profiles.find((p) => p.isDefault) ??
+        state.profiles[0];
+      if (!profile) return;
+
+      // Chỉ điền các ô đang trống để không ghi đè nội dung người dùng đã nhập sẵn
+      const allAssignments = buildProfileAssignments(form, profile, 'form', hostname);
+      const emptyOnly = allAssignments.filter((item) => {
+        const cur =
+          item.field.element instanceof HTMLButtonElement
+            ? item.field.element.dataset.value ?? ''
+            : item.field.element.value;
+        return cur.trim().length === 0;
+      });
+      if (emptyOnly.length === 0) return;
+
+      const snapshot = applyFillAssignments(emptyOnly);
+      ui.showToast(`Tự động điền ${emptyOnly.length} ô khi mở trang (${profile.name})`, snapshot);
+    }, 320);
   }
 
   function handleFocusOrActivate(target: Element | null, forceOpen: boolean): void {
@@ -205,42 +321,225 @@ function bootstrapContentEngine(): void {
     return { saved: true, count, name: newProfile.name };
   }
 
+  function reportPageBadge(): void {
+    if (isSubFrame || !state || typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+      return;
+    }
+    if (!canRunOnCurrentPage()) {
+      if (lastBadgeSignature !== '0:false') {
+        lastBadgeSignature = '0:false';
+        chrome.runtime
+          .sendMessage({ type: 'UPDATE_BADGE', fillableCount: 0, hasPaymentFields: false })
+          .catch(() => {});
+      }
+      return;
+    }
+    const form = findPrimaryFormOnPage(collectAllCustomFields(state), getClassifyOptions());
+    const fillableCount = form ? form.fields.length : 0;
+    const hasPaymentFields = Boolean(form && form.fields.some((f) => isPaymentFieldKind(f.kind)));
+    const sig = `${fillableCount}:${hasPaymentFields}`;
+    if (sig === lastBadgeSignature) return;
+    lastBadgeSignature = sig;
+    chrome.runtime
+      .sendMessage({ type: 'UPDATE_BADGE', fillableCount, hasPaymentFields })
+      .catch(() => {});
+  }
+
+  function scheduleBadgeReport(): void {
+    if (isSubFrame || typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) return;
+    if (badgeTimerId !== null) window.clearTimeout(badgeTimerId);
+    badgeTimerId = window.setTimeout(() => {
+      badgeTimerId = null;
+      reportPageBadge();
+    }, 320);
+  }
+
+  async function fillFormWithAI(explicitContainer?: HTMLElement): Promise<number> {
+    if (!state || isSubFrame) return 0;
+
+    if (!state.aiSettings.enabled) {
+      ui.showToast('AI Vision đang tắt — mở tab AI Vision trong Studio để bật và nhập API Key');
+      return 0;
+    }
+
+    const fallbackForm = findPrimaryFormOnPage(collectAllCustomFields(state), getClassifyOptions());
+    const targetAnchor =
+      explicitContainer ??
+      (activeElement && activeElement.isConnected ? activeElement : null) ??
+      fallbackForm?.container ??
+      document.querySelector<HTMLElement>('form, .afb-form-scope, [role="dialog"]');
+
+    if (!targetAnchor) {
+      ui.showToast('Không tìm thấy biểu mẫu phù hợp để AI Vision phân tích');
+      return 0;
+    }
+
+    const extracted = extractFormAIContext(
+      targetAnchor,
+      collectAllCustomFields(state),
+      getClassifyOptions(),
+    );
+    if (extracted.snapshot.fields.length === 0) {
+      ui.showToast('Biểu mẫu không có trường hợp lệ nào cần AI điền');
+      return 0;
+    }
+
+    // Ẩn tạm lớp overlay Extension trong 1 khung hình để ảnh chụp giao diện (Vision) sạch 100% không bị che
+    ui.closePopover();
+    ui.setLayerVisible(false);
+    await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+
+    let response: AIFillPlanResponse | null = null;
+    const hostname = window.location.hostname;
+    const activeProfile =
+      state.profiles.find((p) => isDomainMatchedForProfile(p, hostname)) ??
+      state.profiles.find((p) => p.isDefault) ??
+      state.profiles[0] ??
+      null;
+
+    // Hiện toast trạng thái ngay sau khi captureVisibleTab đã chụp xong (~120ms) để người dùng thấy tiến trình
+    const pendingToastTimer = window.setTimeout(() => {
+      ui.setLayerVisible(true);
+      ui.showToast(
+        state?.aiSettings.captureScreenshot
+          ? `AI Vision (${state.aiSettings.model}) đang đọc ảnh giao diện & ngữ cảnh...`
+          : `AI (${state?.aiSettings.model ?? 'LLM'}) đang phân tích ngữ cảnh biểu mẫu...`,
+      );
+    }, 120);
+
+    try {
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        response = (await chrome.runtime.sendMessage({
+          type: 'AI_FILL_REQUEST',
+          snapshot: extracted.snapshot,
+          profileId: activeProfile?.id,
+        })) as AIFillPlanResponse | null;
+      } else {
+        // Chạy trực tiếp khi mở Studio qua HTTP xem trước mà không có Service Worker
+        const sandboxCard = state.sampleSettings.enablePaymentSandbox
+          ? buildPresetSandboxCard(state.sampleSettings.defaultCardBrand, activeProfile?.fields.fullName)
+          : null;
+        response = await requestAIFillPlan(
+          state.aiSettings,
+          extracted.snapshot,
+          {
+            profile: activeProfile,
+            includeProfileContext: state.aiSettings.includeProfileContext,
+            locale: state.sampleSettings.locale,
+            customInstruction: state.aiSettings.customInstruction,
+            sandboxCard,
+            enablePaymentSandbox: state.sampleSettings.enablePaymentSandbox,
+          },
+          null,
+        );
+      }
+    } catch (err) {
+      response = {
+        ok: false,
+        suggestions: [],
+        usedVision: false,
+        provider: state.aiSettings.provider,
+        model: state.aiSettings.model,
+        latencyMs: 0,
+        error: err instanceof Error ? err.message : 'Lỗi kết nối AI Vision.',
+      };
+    } finally {
+      window.clearTimeout(pendingToastTimer);
+      ui.setLayerVisible(true);
+    }
+
+    if (!response || !response.ok) {
+      ui.showToast(response?.error || 'AI Vision chưa thể phân tích biểu mẫu này');
+      return 0;
+    }
+
+    const { appliedCount, snapshot } = applyAIFillSuggestions(
+      extracted.elementMap,
+      response.suggestions,
+      () => {
+        window.__AFB_PLAYGROUND_HOOK__?.onFill?.(
+          response?.suggestions.length ?? 0,
+          `AI Vision (${response?.model ?? 'AI'})`,
+        );
+      },
+    );
+
+    if (appliedCount === 0) {
+      ui.showToast('AI không trả về giá trị phù hợp cho biểu mẫu này');
+      return 0;
+    }
+
+    const modeTag = response.usedVision ? 'Vision + DOM' : 'DOM Context';
+    ui.showToast(`AI đã điền ${appliedCount} ô (${modeTag} · ${response.latencyMs}ms)`, snapshot);
+    window.__AFB_PLAYGROUND_HOOK__?.onFill?.(appliedCount, `AI ${modeTag}`);
+    return appliedCount;
+  }
+
   function fillFormProgrammatically(
     mode: 'profile' | 'sample' | 'payment',
     profileId?: string,
     cardBrand?: CardBrand,
+    coordinated?: {
+      scenario?: PaymentScenarioId;
+      cardPayload?: SandboxPaymentCard;
+      samplePayload?: SamplePersona;
+    },
   ): number {
     if (!state) return 0;
     const form = findPrimaryFormOnPage(collectAllCustomFields(state), getClassifyOptions());
     if (!form) {
-      ui.showToast('Không tìm thấy biểu mẫu phù hợp trên trang này');
+      if (!isSubFrame) {
+        ui.showToast('Không tìm thấy biểu mẫu phù hợp trên trang này');
+      }
       return 0;
     }
 
     if (mode === 'payment') {
-      const sample = getOrCreateStickySamplePersona(window.location.hostname, state.sampleSettings, false);
-      const card = cardBrand
-        ? buildPresetSandboxCard(cardBrand, sample.fields.fullName)
-        : sample.paymentCard;
+      const sample =
+        coordinated?.samplePayload ??
+        getOrCreateStickySamplePersona(window.location.hostname, state.sampleSettings, false);
+      const card =
+        coordinated?.cardPayload ??
+        (coordinated?.scenario
+          ? buildScenarioSandboxCard(coordinated.scenario, sample.fields.fullName)
+          : cardBrand
+            ? buildPresetSandboxCard(cardBrand, sample.fields.fullName)
+            : sample.paymentCard);
       const assignments = buildPaymentCardAssignments(form, card, sample, 'form');
       if (assignments.length === 0) {
-        ui.showToast('Chưa thấy ô thẻ thanh toán trên biểu mẫu này');
+        if (!isSubFrame) {
+          ui.showToast('Chưa thấy ô thẻ thanh toán trên biểu mẫu này');
+        }
         return 0;
       }
-      const snapshot = applyFillAssignments(assignments);
+      const snapshot = applyFillAssignments(assignments, {
+        onCascadeSettled: () => {
+          window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, `FakeXYZ ${card.label}`);
+        },
+      });
       ui.closePopover();
-      ui.showToast(`Đã điền ${assignments.length} ô thẻ FakeXYZ (${card.label})`, snapshot);
+      if (!isSubFrame) {
+        ui.showToast(`Đã điền ${assignments.length} ô thẻ FakeXYZ (${card.label})`, snapshot);
+      }
       window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, `FakeXYZ ${card.label}`);
       return assignments.length;
     }
 
     if (mode === 'sample') {
-      const sample = getOrCreateStickySamplePersona(window.location.hostname, state.sampleSettings, true);
+      const sample =
+        coordinated?.samplePayload ??
+        getOrCreateStickySamplePersona(window.location.hostname, state.sampleSettings, true);
       const assignments = buildSampleAssignments(form, sample, 'form', false);
       if (assignments.length === 0) return 0;
-      const snapshot = applyFillAssignments(assignments);
+      const snapshot = applyFillAssignments(assignments, {
+        onCascadeSettled: () => {
+          window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, 'Dữ liệu mẫu FakeXYZ');
+        },
+      });
       ui.closePopover();
-      ui.showToast(`Đã điền ${assignments.length} ô dữ liệu mẫu FakeXYZ`, snapshot);
+      if (!isSubFrame) {
+        ui.showToast(`Đã điền ${assignments.length} ô dữ liệu mẫu FakeXYZ`, snapshot);
+      }
       window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, 'Dữ liệu mẫu FakeXYZ');
       return assignments.length;
     }
@@ -255,12 +554,20 @@ function bootstrapContentEngine(): void {
 
     const assignments = buildProfileAssignments(form, profile, 'form');
     if (assignments.length === 0) {
-      ui.showToast(`Hồ sơ "${profile.name}" chưa có dữ liệu khớp biểu mẫu này`);
+      if (!isSubFrame) {
+        ui.showToast(`Hồ sơ "${profile.name}" chưa có dữ liệu khớp biểu mẫu này`);
+      }
       return 0;
     }
-    const snapshot = applyFillAssignments(assignments);
+    const snapshot = applyFillAssignments(assignments, {
+      onCascadeSettled: () => {
+        window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, profile.name);
+      },
+    });
     ui.closePopover();
-    ui.showToast(`Đã điền ${assignments.length} ô từ "${profile.name}"`, snapshot);
+    if (!isSubFrame) {
+      ui.showToast(`Đã điền ${assignments.length} ô từ "${profile.name}"`, snapshot);
+    }
     window.__AFB_PLAYGROUND_HOOK__?.onFill?.(assignments.length, profile.name);
     return assignments.length;
   }
@@ -288,13 +595,36 @@ function bootstrapContentEngine(): void {
     true,
   );
 
-  // Lọc gợi ý mượt theo nội dung đang gõ
+  // Lưu phần tử vừa chuột phải (hỗ trợ xuyên Shadow DOM) phục vụ tính năng "Gán ô đang chọn với trường"
+  document.addEventListener(
+    'contextmenu',
+    (event) => {
+      const target = resolveEventTargetElement(event);
+      if (isElementFillable(target) && !target.closest('[data-afb-ignore="true"]')) {
+        lastContextElement = target;
+      }
+    },
+    true,
+  );
+
+  // Lọc gợi ý mượt theo nội dung đang gõ + kích hoạt tức thì Slash Command Palette (`//`) trên MỌI ô nhập
   document.addEventListener(
     'input',
     (event) => {
       if (!state || !canRunOnCurrentPage()) return;
       const target = resolveEventTargetElement(event);
-      if (!target || target !== activeElement || !isElementFillable(target)) return;
+      if (!target || !isElementFillable(target)) return;
+      if (target.closest('[data-afb-ignore="true"]')) return;
+
+      const currentVal = target instanceof HTMLButtonElement ? target.dataset.value ?? '' : target.value;
+      const slashTrigger = extractSlashTrigger(currentVal);
+      if (slashTrigger) {
+        activeElement = target;
+        ui.openSlashPalette(target, state, slashTrigger);
+        return;
+      }
+
+      if (target !== activeElement) return;
       const form = scanFormAroundElement(target, collectAllCustomFields(state), getClassifyOptions());
       if (!form) {
         ui.closePopover();
@@ -310,6 +640,15 @@ function bootstrapContentEngine(): void {
   document.addEventListener(
     'keydown',
     (event) => {
+      // Phím tắt nội trang Alt+K bật bảng chèn nhanh Slash Palette ngay cả khi không bấm từ Background command
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        const target = resolveEventTargetElement(event) ?? document.activeElement;
+        if (isElementFillable(target) && !target.closest('[data-afb-ignore="true"]')) {
+          event.preventDefault();
+          openQuickSlashOnElement(target);
+          return;
+        }
+      }
       if (ui.isOpen()) {
         ui.handleKeyDown(event);
       }
@@ -341,6 +680,7 @@ function bootstrapContentEngine(): void {
     } else if (ui.isOpen()) {
       scheduleReposition();
     }
+    scheduleBadgeReport();
   });
   observer.observe(document.documentElement, {
     childList: true,
@@ -372,6 +712,8 @@ function bootstrapContentEngine(): void {
     if (document.activeElement && isElementFillable(document.activeElement)) {
       handleFocusOrActivate(document.activeElement, false);
     }
+    scheduleBadgeReport();
+    runAutoFillOnPageLoadIfEnabled();
   });
 
   subscribeStateChange((nextState) => {
@@ -380,6 +722,7 @@ function bootstrapContentEngine(): void {
     if (!canRunOnCurrentPage()) {
       ui.detach();
     }
+    scheduleBadgeReport();
   });
 
   // Cho phép các nút điền nhanh và lưu hồ sơ trong Studio Playground kích hoạt cùng bộ máy thật
@@ -398,6 +741,11 @@ function bootstrapContentEngine(): void {
     void captureFormAsProfile(detail?.container, detail?.profileName);
   });
 
+  window.addEventListener('afb:studio-ai-fill', (event) => {
+    const detail = (event as CustomEvent<{ container?: HTMLElement }>).detail;
+    void fillFormWithAI(detail?.container);
+  });
+
   // Nhận lệnh từ Toolbar Popup hoặc Background Service Worker (phím tắt Alt+Shift+F, menu chuột phải)
   if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
     chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
@@ -410,18 +758,48 @@ function bootstrapContentEngine(): void {
       }
 
       if (message.type === 'FILL_SAMPLE_FORM') {
-        const filled = fillFormProgrammatically('sample');
+        const filled = fillFormProgrammatically('sample', undefined, undefined, {
+          samplePayload: message.samplePayload,
+        });
         sendResponse({ ok: true, filled });
         return false;
       }
 
       if (message.type === 'FILL_PAYMENT_CARD') {
-        const filled = fillFormProgrammatically('payment', undefined, message.brand);
+        const filled = fillFormProgrammatically('payment', undefined, message.brand, {
+          scenario: message.scenario,
+          cardPayload: message.cardPayload,
+          samplePayload: message.samplePayload,
+        });
         sendResponse({ ok: true, filled });
         return false;
       }
 
+      if (message.type === 'AI_FILL_TRIGGER') {
+        if (isSubFrame) return undefined;
+        void fillFormWithAI().then((filled) => sendResponse({ ok: filled > 0, filled }));
+        return true;
+      }
+
+      if (message.type === 'OPEN_SLASH_PALETTE') {
+        const focused =
+          (activeElement && activeElement.isConnected ? activeElement : null) ??
+          (isElementFillable(document.activeElement) ? document.activeElement : null);
+        const opened = openQuickSlashOnElement(focused);
+        if (!opened && !isSubFrame) {
+          ui.showToast('Đặt con trỏ vào bất kỳ ô nhập nào rồi bấm Alt+K hoặc gõ //');
+        }
+        sendResponse({ ok: opened });
+        return false;
+      }
+
+      if (message.type === 'BIND_CONTEXT_FIELD') {
+        void bindContextElementToKind(message.targetKind).then(() => sendResponse({ ok: true }));
+        return true;
+      }
+
       if (message.type === 'CAPTURE_ACTIVE_FORM') {
+        if (isSubFrame) return undefined;
         void captureFormAsProfile(undefined, message.profileName).then((res) => sendResponse(res));
         return true;
       }
@@ -431,7 +809,7 @@ function bootstrapContentEngine(): void {
           ui.closePopover();
         } else if (activeElement && state) {
           handleFocusOrActivate(activeElement, true);
-        } else {
+        } else if (!isSubFrame) {
           fillFormProgrammatically('profile');
         }
         sendResponse({ ok: true });
@@ -439,12 +817,14 @@ function bootstrapContentEngine(): void {
       }
 
       if (message.type === 'GET_PAGE_STATUS') {
+        if (isSubFrame) return undefined;
         const form = state
           ? findPrimaryFormOnPage(collectAllCustomFields(state), getClassifyOptions())
           : null;
         const response: PageStatusResponse = {
           hostname: window.location.hostname,
           fillableCount: form ? form.fields.length : 0,
+          hasPaymentFields: Boolean(form && form.fields.some((f) => isPaymentFieldKind(f.kind))),
           isDisabledOnDomain: state ? isDomainDisabled(state, window.location.hostname) : false,
         };
         sendResponse(response);

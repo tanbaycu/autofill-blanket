@@ -11,11 +11,14 @@ import {
 } from '../src/shared/generator.js';
 import {
   SANDBOX_CARD_PRESETS,
+  SANDBOX_GATEWAY_SCENARIOS,
   buildPresetSandboxCard,
+  buildScenarioSandboxCard,
   generateLuhnSandboxCard,
+  identifySandboxScenario,
   isValidLuhn,
 } from '../src/shared/paymentGenerator.js';
-import type { CardBrand } from '../src/shared/types.js';
+import type { CardBrand, PaymentScenarioId } from '../src/shared/types.js';
 
 test('Chuẩn hóa tiếng Việt có dấu kể cả chữ đ/Đ', () => {
   assert.equal(removeVietnameseDiacritics('Đặng Minh Khôi'), 'Dang Minh Khoi');
@@ -142,4 +145,31 @@ test('Bộ sinh danh tính đa quốc gia FakeXYZ (VN, US, UK, JP) trả về qu
   assert.match(jp.fields.postalCode, /^\d{3}-\d{4}$/);
   assert.equal(jp.paymentCard.brand, 'jcb');
   assert.equal(isValidLuhn(jp.paymentCard.cardNumber), true);
+  assert.ok(['Male', 'Female'].includes(jp.fields.gender));
+});
+
+test('Bộ thẻ kịch bản cổng thanh toán Sandbox (Declined, Insufficient, 3DS, Expired) hợp lệ Luhn và nhận diện ngược chính xác', () => {
+  const scenarioIds: Array<Exclude<PaymentScenarioId, CardBrand>> = [
+    'declined',
+    'insufficient',
+    'auth3ds',
+    'expired',
+  ];
+
+  for (const id of scenarioIds) {
+    const card = buildScenarioSandboxCard(id, 'Nguyễn Minh Khôi');
+    assert.equal(isValidLuhn(card.cardNumber), true, `Kịch bản ${id} phải hợp lệ Luhn`);
+    assert.equal(card.scenarioId, id);
+    assert.equal(card.scenarioOutcome, SANDBOX_GATEWAY_SCENARIOS[id].outcome);
+    assert.equal(card.cardHolder, 'NGUYEN MINH KHOI');
+
+    const identified = identifySandboxScenario(card.formattedNumber);
+    assert.ok(identified, `Phải nhận diện ngược được kịch bản ${id}`);
+    assert.equal(identified.id, id);
+    assert.equal(identified.outcome, SANDBOX_GATEWAY_SCENARIOS[id].outcome);
+  }
+
+  const visaDetected = identifySandboxScenario('4242 4242 4242 4242');
+  assert.equal(visaDetected?.outcome, 'success');
+  assert.equal(identifySandboxScenario('4000 0012 3456 7890'), null);
 });

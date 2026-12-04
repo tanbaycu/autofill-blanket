@@ -1,7 +1,19 @@
+import {
+  extractFormAIContext,
+  sanitizeProfileForAI,
+  testAIConnection,
+  type AIConnectionTestResult,
+  type AIPageContextSnapshot,
+} from '../ai/index.js';
 import { classifyElement, extractElementSignals, isElementFillable } from '../detector/fieldClassifier.js';
 import { isExplicitNewPasswordSignal } from '../detector/fieldPatterns.js';
 import { DEFAULT_STATE, FIELD_LABELS_VI } from '../shared/constants.js';
 import { buildDomainEmailAlias, generateSamplePersona } from '../shared/generator.js';
+import {
+  SMART_PASTE_DEMO_SAMPLE,
+  STARTER_PROFILE_TEMPLATES,
+  parseRawTextToProfileFields,
+} from '../shared/smartParser.js';
 import {
   loadState,
   normalizeDomain,
@@ -10,6 +22,7 @@ import {
   subscribeStateChange,
 } from '../shared/storage.js';
 import type {
+  AIProvider,
   CardBrand,
   CustomFieldRule,
   ExtensionSettings,
@@ -40,6 +53,7 @@ const TAB_TITLES: Record<string, string> = {
   playground: 'Phòng thử nghiệm',
   profiles: 'Hồ sơ cá nhân',
   samples: 'Dữ liệu mẫu',
+  ai: 'AI Vision & Đọc ngữ cảnh',
   domains: 'Ngoại lệ & Sao lưu',
 };
 
@@ -66,6 +80,8 @@ let activeTab = 'playground';
 let activePlaygroundForm: PlaygroundFormId = 'register';
 let playgroundHandle: RenderedPlaygroundHandle | null = null;
 let expandedDiagFieldName: string | null = null;
+let cachedPlaygroundAISnapshot: AIPageContextSnapshot | null = null;
+let lastFocusedProfileInput: HTMLInputElement | HTMLTextAreaElement | null = null;
 
 // Shell, Sidebar & Header DOM
 const pageHeadingEl = document.getElementById('page-heading') as HTMLHeadingElement;
@@ -103,6 +119,13 @@ const pgSegButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.p
 
 // Profile Editor DOM
 const profileStripEl = document.getElementById('studio-profile-list') as HTMLDivElement;
+const starterTemplatesRowEl = document.getElementById('starter-templates-row') as HTMLDivElement;
+const smartPasteInput = document.getElementById('smart-paste-input') as HTMLTextAreaElement;
+const smartPasteNewBtn = document.getElementById('btn-smart-paste-new') as HTMLButtonElement;
+const smartPasteApplyBtn = document.getElementById('btn-smart-paste-apply') as HTMLButtonElement;
+const smartPasteDemoBtn = document.getElementById('btn-smart-paste-demo') as HTMLButtonElement;
+const smartPasteStatusEl = document.getElementById('smart-paste-status') as HTMLParagraphElement;
+const macroChips = Array.from(document.querySelectorAll<HTMLButtonElement>('.macro-chip'));
 const addProfileBtn = document.getElementById('btn-add-profile') as HTMLButtonElement;
 const editorAvatarSlot = document.getElementById('editor-avatar-slot') as HTMLSpanElement;
 const editorTitleDisplay = document.getElementById('editor-title-display') as HTMLHeadingElement;
@@ -140,7 +163,28 @@ const settingsStatusEl = document.getElementById('settings-save-status') as HTML
 const rerollPreviewBtn = document.getElementById('btn-reroll-preview') as HTMLButtonElement;
 const samplePreviewCard = document.getElementById('sample-preview-card') as HTMLDivElement;
 
+// AI Vision DOM
+const cfgAiEnabledBtn = document.getElementById('cfg-ai-enabled') as HTMLButtonElement;
+const cfgAiProviderMount = document.getElementById('cfg-ai-provider-mount') as HTMLDivElement;
+const cfgAiModel = document.getElementById('cfg-ai-model') as HTMLInputElement;
+const cfgAiBaseUrl = document.getElementById('cfg-ai-base-url') as HTMLInputElement;
+const cfgAiApiKey = document.getElementById('cfg-ai-api-key') as HTMLInputElement;
+const toggleAiKeyBtn = document.getElementById('btn-toggle-ai-key') as HTMLButtonElement;
+const cfgAiVisionBtn = document.getElementById('cfg-ai-vision') as HTMLButtonElement;
+const cfgAiProfileBtn = document.getElementById('cfg-ai-profile') as HTMLButtonElement;
+const cfgAiInstruction = document.getElementById('cfg-ai-instruction') as HTMLTextAreaElement;
+const aiTestBtn = document.getElementById('btn-ai-test') as HTMLButtonElement;
+const aiRunPlaygroundBtn = document.getElementById('btn-ai-run-playground') as HTMLButtonElement;
+const aiTestStatusEl = document.getElementById('ai-test-status') as HTMLParagraphElement;
+const aiRefreshContextBtn = document.getElementById('btn-ai-refresh-context') as HTMLButtonElement;
+const aiContextPreviewEl = document.getElementById('ai-context-preview') as HTMLPreElement;
+const aiPresetChips = Array.from(document.querySelectorAll<HTMLButtonElement>('.ai-preset-chip'));
+
 // Domains & Backup DOM
+const autoLoadDomainInput = document.getElementById('autoload-domain-input') as HTMLInputElement;
+const addAutoLoadDomainBtn = document.getElementById('btn-add-autoload-domain') as HTMLButtonElement;
+const autoLoadDomainsListEl = document.getElementById('autoload-domains-list') as HTMLDivElement;
+const siteBindingsListEl = document.getElementById('site-bindings-list') as HTMLDivElement;
 const domainInput = document.getElementById('domain-input') as HTMLInputElement;
 const addDomainBtn = document.getElementById('btn-add-domain') as HTMLButtonElement;
 const domainsListEl = document.getElementById('disabled-domains-list') as HTMLDivElement;
@@ -153,12 +197,16 @@ const installGuideBox = document.getElementById('install-guide-box') as HTMLDivE
 let localeSelectCtrl: CustomSelectController | null = null;
 let cardBrandSelectCtrl: CustomSelectController | null = null;
 let fillModeSelectCtrl: CustomSelectController | null = null;
+let aiProviderSelectCtrl: CustomSelectController | null = null;
 let pwdQtyCtrl: { root: HTMLDivElement; setValue: (v: number) => void } | null = null;
 let paymentSandboxSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let symbolsSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let copyPwdSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let autoPopupSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 let inlineIconSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
+let aiEnabledSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
+let aiVisionSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
+let aiProfileSwitchCtrl: { setChecked: (next: boolean) => void } | null = null;
 
 function countProfileFilledFields(profile: Profile): number {
   const stdCount = Object.values(profile.fields).filter((val) => typeof val === 'string' && val.trim().length > 0).length;
@@ -177,6 +225,9 @@ function switchTab(tabId: string): void {
   }
   for (const panel of viewPanels) {
     panel.hidden = panel.dataset.panel !== tabId;
+  }
+  if (tabId === 'ai') {
+    renderAIContextPreview();
   }
 }
 
@@ -497,6 +548,7 @@ function mountPlayground(formId: PlaygroundFormId): void {
     renderInspector();
   });
   renderInspector();
+  renderAIContextPreview();
 }
 
 function triggerStudioQuickFill(mode: 'profile' | 'sample' | 'payment'): void {
@@ -694,6 +746,107 @@ function syncSampleControlsFromState(): void {
   fillModeSelectCtrl?.setValue(state.settings.fillModeDefault);
 }
 
+function renderStarterTemplates(): void {
+  const frag = document.createDocumentFragment();
+  for (const tpl of STARTER_PROFILE_TEMPLATES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-preset-chip';
+    btn.dataset.starterId = tpl.id;
+    btn.textContent = tpl.chipLabel;
+    btn.addEventListener('click', async () => {
+      const created = tpl.createProfile(state.sampleSettings.baseEmailForAlias);
+      state.profiles.push(created);
+      selectedProfileId = created.id;
+      state = await saveState(state);
+      renderAllProfileViews();
+      smartPasteStatusEl.textContent = `Đã khởi tạo nhanh hồ sơ "${created.name}".`;
+    });
+    frag.appendChild(btn);
+  }
+  starterTemplatesRowEl.replaceChildren(frag);
+}
+
+function renderAutoLoadDomains(): void {
+  const list = state.settings.autoFillDomains;
+  if (list.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-line';
+    empty.textContent = 'Chưa có trang nào bật tự động điền khi mở. Bạn có thể thêm localhost hoặc bật trực tiếp từ Popup.';
+    autoLoadDomainsListEl.replaceChildren(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const domain of list) {
+    const row = document.createElement('div');
+    row.className = 'domain-row';
+
+    const label = document.createElement('span');
+    label.className = 'domain-name';
+    label.textContent = domain;
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'ui-btn ui-btn-outline btn-compact';
+    removeBtn.textContent = 'Tắt tự điền';
+    removeBtn.addEventListener('click', async () => {
+      state.settings.autoFillDomains = state.settings.autoFillDomains.filter((d) => d !== domain);
+      state = await saveState(state);
+      renderAutoLoadDomains();
+    });
+
+    row.append(label, removeBtn);
+    frag.appendChild(row);
+  }
+  autoLoadDomainsListEl.replaceChildren(frag);
+}
+
+function renderSiteBindings(): void {
+  const bindings = state.settings.siteBindings;
+  if (bindings.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'empty-line';
+    empty.textContent = 'Chưa có ô nhập nào được gán thủ công. Nhấp chuột phải vào bất kỳ ô nhập nào trên web để gán.';
+    siteBindingsListEl.replaceChildren(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const b of bindings) {
+    const row = document.createElement('div');
+    row.className = 'domain-row';
+
+    const meta = document.createElement('div');
+    meta.className = 'binding-meta';
+
+    const title = document.createElement('span');
+    title.className = 'domain-name';
+    title.textContent = `${b.hostname} · ${FIELD_LABELS_VI[b.targetKind] ?? b.targetKind}`;
+
+    const selector = document.createElement('span');
+    selector.className = 'binding-selector';
+    selector.textContent = b.selectorKey;
+    selector.title = b.selectorKey;
+
+    meta.append(title, selector);
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'ui-btn ui-btn-outline btn-compact';
+    removeBtn.textContent = 'Gỡ';
+    removeBtn.addEventListener('click', async () => {
+      state.settings.siteBindings = state.settings.siteBindings.filter((item) => item.id !== b.id);
+      state = await saveState(state);
+      renderSiteBindings();
+    });
+
+    row.append(meta, removeBtn);
+    frag.appendChild(row);
+  }
+  siteBindingsListEl.replaceChildren(frag);
+}
+
 function renderDisabledDomains(): void {
   const domains = state.settings.disabledDomains;
   if (domains.length === 0) {
@@ -729,15 +882,81 @@ function renderDisabledDomains(): void {
   domainsListEl.replaceChildren(frag);
 }
 
+function syncAIControlsFromState(): void {
+  aiEnabledSwitchCtrl?.setChecked(state.aiSettings.enabled);
+  aiProviderSelectCtrl?.setValue(state.aiSettings.provider, false);
+  cfgAiModel.value = state.aiSettings.model;
+  cfgAiBaseUrl.value = state.aiSettings.baseUrl;
+  cfgAiApiKey.value = state.aiSettings.apiKey;
+  aiVisionSwitchCtrl?.setChecked(state.aiSettings.captureScreenshot);
+  aiProfileSwitchCtrl?.setChecked(state.aiSettings.includeProfileContext);
+  cfgAiInstruction.value = state.aiSettings.customInstruction;
+}
+
+function renderAIContextPreview(): void {
+  const defaultProfile = state.profiles.find((p) => p.isDefault) ?? state.profiles[0] ?? null;
+  const customRules = state.profiles.flatMap((p) => p.customFields);
+  let snapshotToShow: AIPageContextSnapshot | null = cachedPlaygroundAISnapshot;
+
+  if (playgroundHandle) {
+    const extracted = extractFormAIContext(playgroundHandle.formEl, customRules, {
+      enablePaymentSandbox: state.sampleSettings.enablePaymentSandbox,
+    });
+    if (extracted.snapshot.fields.length > 0) {
+      cachedPlaygroundAISnapshot = extracted.snapshot;
+      snapshotToShow = extracted.snapshot;
+    }
+  }
+
+  const formSnapshot = snapshotToShow
+    ? {
+        activeScenario: activePlaygroundForm,
+        formHeading: snapshotToShow.formHeading,
+        summary: snapshotToShow.formSummaryText,
+        detectedFieldsCount: snapshotToShow.fields.length,
+        fields: snapshotToShow.fields.map((f) => ({
+          fieldId: f.fieldId,
+          label: f.label || f.placeholder || f.name,
+          heuristicKind: f.heuristicKind,
+          required: f.required,
+          optionsCount: f.options?.length ?? 0,
+          rect: f.rect,
+        })),
+      }
+    : null;
+
+  const previewObj: Record<string, unknown> = {
+    aiMode: state.aiSettings.captureScreenshot ? 'Vision Screenshot (JPEG ≤ 1280px) + DOM Context' : 'DOM Context Only',
+    provider: state.aiSettings.provider,
+    model: state.aiSettings.model,
+    privacyGuard: 'Đã loại bỏ password, CCCD, OTP, Captcha và Mã PIN ngân hàng',
+    sanitizedProfile:
+      state.aiSettings.includeProfileContext && defaultProfile
+        ? sanitizeProfileForAI(defaultProfile)
+        : null,
+    formContext: formSnapshot,
+  };
+
+  aiContextPreviewEl.textContent = JSON.stringify(previewObj, null, 2);
+}
+
 function triggerJsonExport(): void {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  // Tuyệt đối không xuất API Key AI ra tệp JSON sao lưu để tránh lộ khóa ngoài ý muốn
+  const safeExport: ExtensionState = {
+    ...state,
+    aiSettings: {
+      ...state.aiSettings,
+      apiKey: '',
+    },
+  };
+  const blob = new Blob([JSON.stringify(safeExport, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
   link.download = `auto-fill-blanket-backup-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   URL.revokeObjectURL(url);
-  backupStatusEl.textContent = 'Đã tải xuống tệp sao lưu JSON.';
+  backupStatusEl.textContent = 'Đã tải xuống tệp sao lưu JSON (đã tự động ẩn API Key AI).';
 }
 
 async function createAndOpenNewProfile(): Promise<void> {
@@ -772,6 +991,7 @@ async function init(): Promise<void> {
 
   // Khởi tạo các linh kiện custom (không dùng <select>, <input type="range">, checkbox gốc)
   attachPasswordEyeButton(pfPasswordInput, togglePwdBtn);
+  attachPasswordEyeButton(cfgAiApiKey, toggleAiKeyBtn);
 
   pwdQtyCtrl = createQuantityStepper({
     id: 'cfg-pwd-len-input',
@@ -880,12 +1100,77 @@ async function init(): Promise<void> {
     },
   );
 
+  // Điều khiển tab AI Vision
+  aiProviderSelectCtrl = createCustomSelect({
+    id: 'cfg-ai-provider-trigger',
+    ariaLabel: 'Chọn nhà cung cấp AI',
+    value: state.aiSettings.provider,
+    options: [
+      { value: 'gemini', label: 'Google Gemini (Khuyên dùng)' },
+      { value: 'openai', label: 'OpenAI-Compatible (GPT / OpenRouter / Ollama)' },
+    ],
+    onChange: (val) => {
+      const nextProvider: AIProvider = val === 'openai' ? 'openai' : 'gemini';
+      state.aiSettings.provider = nextProvider;
+      if (nextProvider === 'gemini' && !state.aiSettings.baseUrl.includes('googleapis')) {
+        state.aiSettings.baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
+        state.aiSettings.model = 'gemini-2.5-flash';
+      } else if (nextProvider === 'openai' && state.aiSettings.baseUrl.includes('googleapis')) {
+        state.aiSettings.baseUrl = 'https://api.openai.com/v1';
+        state.aiSettings.model = 'gpt-4o-mini';
+      }
+      syncAIControlsFromState();
+      void saveState(state).then((saved) => {
+        state = saved;
+        renderAIContextPreview();
+      });
+    },
+  });
+  cfgAiProviderMount.appendChild(aiProviderSelectCtrl.root);
+
+  aiEnabledSwitchCtrl = bindSwitch(cfgAiEnabledBtn, state.aiSettings.enabled, (checked) => {
+    state.aiSettings.enabled = checked;
+    void saveState(state).then((saved) => {
+      state = saved;
+      aiTestStatusEl.textContent = checked
+        ? 'Đã bật AI Vision & Đọc ngữ cảnh.'
+        : 'Đã tắt AI Vision (chỉ chạy engine cục bộ).';
+      renderAIContextPreview();
+    });
+  });
+
+  aiVisionSwitchCtrl = bindSwitch(cfgAiVisionBtn, state.aiSettings.captureScreenshot, (checked) => {
+    state.aiSettings.captureScreenshot = checked;
+    void saveState(state).then((saved) => {
+      state = saved;
+      renderAIContextPreview();
+    });
+  });
+
+  aiProfileSwitchCtrl = bindSwitch(cfgAiProfileBtn, state.aiSettings.includeProfileContext, (checked) => {
+    state.aiSettings.includeProfileContext = checked;
+    void saveState(state).then((saved) => {
+      state = saved;
+      renderAIContextPreview();
+    });
+  });
+
   // Render toàn bộ dữ liệu lần đầu
+  renderStarterTemplates();
   renderAllProfileViews();
   syncSampleControlsFromState();
+  syncAIControlsFromState();
   renderSamplePreview();
+  renderAutoLoadDomains();
+  renderSiteBindings();
   renderDisabledDomains();
   mountPlayground(activePlaygroundForm);
+  renderAIContextPreview();
+
+  const initialHashTab = window.location.hash.replace(/^#/, '').trim();
+  if (initialHashTab && TAB_TITLES[initialHashTab]) {
+    switchTab(initialHashTab);
+  }
 
   // Cầu nối nhận phản hồi trực tiếp khi content.js điền hoặc lưu hồ sơ từ Phòng thử nghiệm
   window.__AFB_PLAYGROUND_HOOK__ = {
@@ -1053,8 +1338,72 @@ async function init(): Promise<void> {
   });
 
   [editNameInput, editSubtitleInput, editDomainsInput, ...profileFieldInputs].forEach((el) => {
+    el.addEventListener('focus', () => {
+      lastFocusedProfileInput = el;
+    });
     el.addEventListener('input', () => {
       profileSaveStatusEl.textContent = 'Có thay đổi chưa lưu';
+    });
+  });
+
+  // Smart Paste bóc tách văn bản thô & chèn nhanh biến động (Macro)
+  smartPasteDemoBtn.addEventListener('click', () => {
+    smartPasteInput.value = SMART_PASTE_DEMO_SAMPLE;
+    smartPasteStatusEl.textContent = 'Đã chèn văn bản mẫu — bấm "Tạo hồ sơ mới từ văn bản" hoặc "Đổ vào hồ sơ đang mở".';
+  });
+
+  smartPasteApplyBtn.addEventListener('click', async () => {
+    const parsed = parseRawTextToProfileFields(smartPasteInput.value);
+    if (parsed.detectedCount === 0) {
+      smartPasteStatusEl.textContent = 'Chưa nhận diện được trường nào — hãy dán văn bản chứa email, SĐT, địa chỉ hoặc MST.';
+      return;
+    }
+    const active = readEditorIntoSelectedProfile();
+    active.fields = { ...active.fields, ...parsed.fields };
+    active.updatedAt = Date.now();
+    state = await saveState(state);
+    renderAllProfileViews();
+    smartPasteStatusEl.textContent = `Đã bóc tách và cập nhật ${parsed.detectedCount} trường vào hồ sơ "${active.name}".`;
+  });
+
+  smartPasteNewBtn.addEventListener('click', async () => {
+    const parsed = parseRawTextToProfileFields(smartPasteInput.value);
+    if (parsed.detectedCount === 0) {
+      smartPasteStatusEl.textContent = 'Chưa nhận diện được trường nào — hãy dán văn bản trước khi tạo hồ sơ.';
+      return;
+    }
+    const created: Profile = {
+      id: `profile-paste-${Date.now()}`,
+      name: parsed.suggestedName || `Hồ sơ Smart Paste #${state.profiles.length + 1}`,
+      subtitle: `Tạo tự động từ Smart Paste (${parsed.detectedCount} trường)`,
+      isDefault: false,
+      preferredDomains: [],
+      fields: parsed.fields,
+      customFields: [],
+      updatedAt: Date.now(),
+    };
+    state.profiles.push(created);
+    selectedProfileId = created.id;
+    state = await saveState(state);
+    renderAllProfileViews();
+    smartPasteInput.value = '';
+    smartPasteStatusEl.textContent = `Đã tạo hồ sơ "${created.name}" với ${parsed.detectedCount} trường bóc tách tự động.`;
+  });
+
+  macroChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const macro = chip.dataset.macro ?? '';
+      if (!macro) return;
+      const target =
+        lastFocusedProfileInput ??
+        (document.getElementById('pf-username') as HTMLInputElement | null);
+      if (!target) return;
+      const start = target.selectionStart ?? target.value.length;
+      const end = target.selectionEnd ?? target.value.length;
+      target.value = `${target.value.slice(0, start)}${macro}${target.value.slice(end)}`;
+      target.focus();
+      target.setSelectionRange(start + macro.length, start + macro.length);
+      profileSaveStatusEl.textContent = `Đã chèn biến động ${macro} (nhớ bấm Lưu hồ sơ).`;
     });
   });
 
@@ -1067,7 +1416,103 @@ async function init(): Promise<void> {
 
   rerollPreviewBtn.addEventListener('click', renderSamplePreview);
 
-  // Ngoại lệ & Sao lưu
+  // AI Vision settings & live tester
+  const persistAISettings = async (msg?: string) => {
+    state.aiSettings.model = cfgAiModel.value.trim() || state.aiSettings.model;
+    state.aiSettings.baseUrl = cfgAiBaseUrl.value.trim();
+    state.aiSettings.apiKey = cfgAiApiKey.value.trim();
+    state.aiSettings.customInstruction = cfgAiInstruction.value.trim();
+    state = await saveState(state);
+    renderAIContextPreview();
+    if (msg) aiTestStatusEl.textContent = msg;
+  };
+
+  [cfgAiModel, cfgAiBaseUrl, cfgAiApiKey, cfgAiInstruction].forEach((input) => {
+    input.addEventListener('blur', () => {
+      void persistAISettings('Đã lưu cấu hình AI Vision cục bộ.');
+    });
+  });
+
+  aiPresetChips.forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const preset = chip.dataset.aiPreset;
+      if (preset === 'gemini-2.5-flash') {
+        state.aiSettings.provider = 'gemini';
+        state.aiSettings.model = 'gemini-2.5-flash';
+        state.aiSettings.baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
+      } else if (preset === 'gemini-2.0-flash') {
+        state.aiSettings.provider = 'gemini';
+        state.aiSettings.model = 'gemini-2.0-flash';
+        state.aiSettings.baseUrl = 'https://generativelanguage.googleapis.com/v1beta';
+      } else if (preset === 'gpt-4o-mini') {
+        state.aiSettings.provider = 'openai';
+        state.aiSettings.model = 'gpt-4o-mini';
+        state.aiSettings.baseUrl = 'https://api.openai.com/v1';
+      } else if (preset === 'ollama-vision') {
+        state.aiSettings.provider = 'openai';
+        state.aiSettings.model = 'llama3.2-vision';
+        state.aiSettings.baseUrl = 'http://localhost:11434/v1';
+      }
+      syncAIControlsFromState();
+      void saveState(state).then((saved) => {
+        state = saved;
+        aiTestStatusEl.textContent = `Đã áp dụng preset ${state.aiSettings.model}.`;
+        renderAIContextPreview();
+      });
+    });
+  });
+
+  aiRefreshContextBtn.addEventListener('click', () => {
+    renderAIContextPreview();
+    aiTestStatusEl.textContent = 'Đã cập nhật gói ngữ cảnh từ biểu mẫu Phòng thử nghiệm.';
+  });
+
+  aiTestBtn.addEventListener('click', async () => {
+    await persistAISettings();
+    aiTestBtn.disabled = true;
+    aiTestStatusEl.textContent = `Đang kiểm tra kết nối tới ${state.aiSettings.model}...`;
+    try {
+      let res: AIConnectionTestResult;
+      if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+        res = (await chrome.runtime.sendMessage({
+          type: 'AI_TEST_CONNECTION',
+          aiSettings: state.aiSettings,
+        })) as AIConnectionTestResult;
+      } else {
+        res = await testAIConnection(state.aiSettings);
+      }
+      aiTestStatusEl.textContent = res.message;
+    } catch (err) {
+      aiTestStatusEl.textContent = err instanceof Error ? err.message : 'Lỗi kết nối AI.';
+    } finally {
+      aiTestBtn.disabled = false;
+    }
+  });
+
+  aiRunPlaygroundBtn.addEventListener('click', async () => {
+    await persistAISettings();
+    switchTab('playground');
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent('afb:studio-ai-fill', {
+          detail: { container: playgroundHandle?.formEl },
+        }),
+      );
+    }, 80);
+  });
+
+  // Ngoại lệ & Quy tắc trang
+  addAutoLoadDomainBtn.addEventListener('click', async () => {
+    const clean = normalizeDomain(autoLoadDomainInput.value.replace(/^https?:\/\//i, '').split('/')[0]);
+    if (!clean) return;
+    if (!state.settings.autoFillDomains.includes(clean)) {
+      state.settings.autoFillDomains = [...state.settings.autoFillDomains, clean].sort();
+      state = await saveState(state);
+      renderAutoLoadDomains();
+    }
+    autoLoadDomainInput.value = '';
+  });
+
   addDomainBtn.addEventListener('click', async () => {
     const clean = normalizeDomain(domainInput.value.replace(/^https?:\/\//i, '').split('/')[0]);
     if (!clean) return;
@@ -1097,7 +1542,11 @@ async function init(): Promise<void> {
         syncThemeSwitcherUI(state.settings.theme);
         renderAllProfileViews();
         syncSampleControlsFromState();
+        syncAIControlsFromState();
         renderSamplePreview();
+        renderAIContextPreview();
+        renderAutoLoadDomains();
+        renderSiteBindings();
         renderDisabledDomains();
         backupStatusEl.textContent = `Đã nhập thành công ${state.profiles.length} hồ sơ.`;
       } catch {
@@ -1136,8 +1585,11 @@ async function init(): Promise<void> {
   subscribeStateChange((nextState) => {
     state = nextState;
     syncThemeSwitcherUI(state.settings.theme);
+    renderAutoLoadDomains();
+    renderSiteBindings();
     renderDisabledDomains();
     syncSampleControlsFromState();
+    syncAIControlsFromState();
     syncHeaderAndHeroMetrics();
     renderHeroPastelCards();
     if (activeTab !== 'profiles') {

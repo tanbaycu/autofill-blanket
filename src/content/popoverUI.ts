@@ -14,13 +14,16 @@ import {
   getOrCreateStickySamplePersona,
   removeVietnameseDiacritics,
 } from '../shared/generator.js';
-import { buildPresetSandboxCard } from '../shared/paymentGenerator.js';
+import { buildPresetSandboxCard, buildScenarioSandboxCard } from '../shared/paymentGenerator.js';
+import { buildQuickSlashItems, type SlashTriggerMatch } from '../shared/macroEngine.js';
 import { isDomainMatchedForProfile } from '../shared/storage.js';
 import type {
+  DetectedField,
   DetectedForm,
   ExtensionState,
   FillAssignment,
   FillSnapshotItem,
+  FillableElement,
   SamplePersona,
 } from '../shared/types.js';
 import { getAvatarTone, getVietnameseInitial } from '../shared/uiControls.js';
@@ -48,9 +51,10 @@ interface SuggestionOption {
 }
 
 export interface PopoverCallbacks {
-  onOpenOptions: () => void;
+  onOpenOptions: (tab?: string) => void;
   onDisableDomain: () => void;
   onCaptureForm?: (container: HTMLElement) => void;
+  onTriggerAIFill?: (container: HTMLElement) => void;
   onFillCommitted?: (count: number, sourceLabel: string) => void;
 }
 
@@ -157,6 +161,10 @@ export class AutofillPopoverUI {
     return this.isPopoverOpen;
   }
 
+  public setLayerVisible(visible: boolean): void {
+    this.host.style.visibility = visible ? 'visible' : 'hidden';
+  }
+
   public containsEventTarget(event: Event): boolean {
     const path = event.composedPath();
     return path.includes(this.host) || path.includes(this.popoverEl) || path.includes(this.triggerBtn);
@@ -242,6 +250,13 @@ export class AutofillPopoverUI {
     delete this.popoverEl.dataset.closing;
     delete this.popoverEl.dataset.nav;
 
+    const isCrampedIframe = window !== window.top && window.innerHeight < 180;
+    if (isCrampedIframe) {
+      this.popoverEl.dataset.compact = 'true';
+    } else {
+      delete this.popoverEl.dataset.compact;
+    }
+
     this.renderRows();
     this.renderFooter(this.countNonEmptyFormFields(form) >= 2);
     this.reposition();
@@ -250,6 +265,108 @@ export class AutofillPopoverUI {
       if (this.isPopoverOpen) {
         this.popoverEl.dataset.open = 'true';
         this.updateHoverPreview();
+      }
+    });
+  }
+
+  /**
+   * Mở bảng chèn nhanh Slash Command Palette (`//` hoặc `Alt+K`) trên BẤT KỲ ô nhập liệu nào
+   * (kể cả ô `unknown`, khung chat, quản trị nội bộ không theo chuẩn HTML).
+   */
+  public openSlashPalette(
+    targetEl: FillableElement,
+    state: ExtensionState,
+    slashInfo: SlashTriggerMatch,
+  ): void {
+    const syntheticField: DetectedField = {
+      element: targetEl,
+      kind: 'custom',
+      labelText: 'Chèn nhanh //',
+      confidence: 1,
+      reason: 'Slash Palette',
+    };
+    const syntheticForm: DetectedForm = {
+      container: targetEl.parentElement ?? document.body,
+      activeField: syntheticField,
+      fields: [syntheticField],
+    };
+
+    this.currentForm = syntheticForm;
+    this.currentState = state;
+    this.applyTheme(state.settings.theme);
+
+    const hostname = window.location.hostname;
+    if (!this.currentSample) {
+      this.currentSample = getOrCreateStickySamplePersona(hostname, state.sampleSettings, false);
+    }
+
+    const activeProfile =
+      state.profiles.find((p) => isDomainMatchedForProfile(p, hostname)) ??
+      state.profiles.find((p) => p.isDefault) ??
+      state.profiles[0];
+
+    const allSlashItems = buildQuickSlashItems(
+      activeProfile,
+      this.currentSample,
+      state.sampleSettings,
+      hostname,
+    );
+
+    const q = removeVietnameseDiacritics(slashInfo.query).toLowerCase().trim();
+    const filtered = q
+      ? allSlashItems.filter((item) => item.keywords.includes(q))
+      : allSlashItems;
+
+    this.options = filtered.slice(0, 10).map((item, idx) => {
+      const nextVal = `${slashInfo.prefixBefore}${item.value}`;
+      const assignment: FillAssignment = {
+        field: syntheticField,
+        value: nextVal,
+        maskedPreview: item.maskedPreview,
+      };
+      return {
+        id: item.id,
+        section: idx < 6 ? 'profile' : 'sample',
+        iconSvg: item.isPassword
+          ? ICONS.shieldCheck
+          : item.slashKey === 'visa' || item.slashKey === 'luhn'
+            ? ICONS.creditCard
+            : ICONS.tag,
+        primaryText: item.maskedPreview,
+        primaryMono: item.isMono,
+        secondaryLabel: `//${item.slashKey} · ${item.label}`,
+        fullAssignments: [assignment],
+        singleAssignments: [assignment],
+        copyPasswordValue: item.isPassword ? item.value : undefined,
+      };
+    });
+
+    if (this.options.length === 0) {
+      this.closePopover();
+      return;
+    }
+
+    if (this.closeTimer !== null) {
+      window.clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
+
+    this.activeIndex = 0;
+    this.isPopoverOpen = true;
+    this.triggerBtn.dataset.active = 'true';
+    this.popoverEl.hidden = false;
+    delete this.popoverEl.dataset.closing;
+    delete this.popoverEl.dataset.nav;
+    delete this.popoverEl.dataset.compact;
+
+    this.renderRows();
+    this.renderFooter(false);
+    this.reposition();
+
+    requestAnimationFrame(() => {
+      if (this.isPopoverOpen) {
+        this.popoverEl.dataset.open = 'true';
+        this.preview.clear();
       }
     });
   }
@@ -500,6 +617,33 @@ export class AutofillPopoverUI {
         });
       }
 
+      // Bộ thẻ kịch bản lỗi & 3D Secure chuẩn cổng thanh toán Sandbox (Stripe / Adyen / Braintree)
+      const edgeScenarios: Array<{
+        card: ReturnType<typeof buildScenarioSandboxCard>;
+        icon: string;
+      }> = [
+        { card: buildScenarioSandboxCard('declined', holderName), icon: ICONS.shieldAlert },
+        { card: buildScenarioSandboxCard('auth3ds', holderName), icon: ICONS.shieldCheck },
+      ];
+
+      for (const item of edgeScenarios) {
+        const fullEdge = buildPaymentCardAssignments(form, item.card, sample, 'form');
+        const singleEdge = buildPaymentCardAssignments(form, item.card, sample, 'field');
+        if (fullEdge.length === 0 && singleEdge.length === 0) continue;
+        const primaryEdge = singleEdge[0] ?? fullEdge[0];
+        results.push({
+          id: `payment:scenario:${item.card.scenarioId}`,
+          section: 'sample',
+          iconSvg: item.icon,
+          primaryText: primaryEdge.maskedPreview,
+          primaryMono: activeKind !== 'cardHolder',
+          secondaryLabel: `${item.card.label} · CVV ${item.card.cvc}`,
+          secondaryMeta: fullEdge.length > 1 ? `Điền ${fullEdge.length} ô` : undefined,
+          fullAssignments: fullEdge,
+          singleAssignments: singleEdge.length > 0 ? singleEdge : fullEdge,
+        });
+      }
+
       return results;
     }
 
@@ -684,6 +828,23 @@ export class AutofillPopoverUI {
         singleAssignments: sampleSingle.length > 0 ? sampleSingle : sampleFull,
         canRefreshSample: true,
         copyPasswordValue: sampleFull.find((a) => a.field.kind === 'password')?.value,
+      });
+    }
+
+    // Khi bật AI Vision & không ở trong iframe thanh toán hẹp: hiển thị dòng điền bằng AI hiểu ngữ cảnh + ảnh chụp giao diện
+    if (state.aiSettings.enabled && !(window !== window.top && window.innerHeight < 180)) {
+      const aiModel = state.aiSettings.model.trim() || 'AI';
+      results.push({
+        id: 'ai:vision-fill',
+        section: 'sample',
+        iconSvg: ICONS.sparkles,
+        primaryText: 'Điền thông minh bằng AI Vision',
+        secondaryLabel: state.aiSettings.captureScreenshot
+          ? `Đọc ảnh giao diện & ngữ cảnh · ${aiModel}`
+          : `Đọc ngữ cảnh biểu mẫu · ${aiModel}`,
+        secondaryMeta: 'Đa trường',
+        fullAssignments: [],
+        singleAssignments: [],
       });
     }
 
@@ -954,10 +1115,23 @@ export class AutofillPopoverUI {
   }
 
   private commitOption(option: SuggestionOption, singleFieldOnly: boolean): void {
+    if (option.id === 'ai:vision-fill') {
+      const container = this.currentForm?.container;
+      this.closePopover();
+      if (container) {
+        this.callbacks.onTriggerAIFill?.(container);
+      }
+      return;
+    }
+
     const assignments = singleFieldOnly ? option.singleAssignments : option.fullAssignments;
     if (assignments.length === 0) return;
 
-    const snapshot = applyFillAssignments(assignments);
+    const snapshot = applyFillAssignments(assignments, {
+      onCascadeSettled: () => {
+        this.callbacks.onFillCommitted?.(assignments.length, option.secondaryLabel);
+      },
+    });
     this.closePopover();
 
     if (option.section === 'sample' && this.currentState) {

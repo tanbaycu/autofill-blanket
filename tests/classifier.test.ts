@@ -266,3 +266,69 @@ test('Nhận diện đúng 6 trường thực tế mới: Quận/Huyện, Phư�
     'bio',
   );
 });
+
+test('Chống bật gợi ý nhầm trên ô chat AI, bình luận, trình soạn code và textarea không có nhãn', () => {
+  assert.equal(
+    classifySignals(makeSignals({ tagName: 'textarea', placeholder: 'Ask anything...' })).kind,
+    'excluded',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ tagName: 'textarea', placeholder: 'Viết bình luận của bạn' })).kind,
+    'excluded',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ tagName: 'textarea', labelText: 'Commit message' })).kind,
+    'excluded',
+  );
+  // Textarea trống không nhãn KHÔNG được tự đoán là bio (tránh bật nhầm trên web chat/forum)
+  assert.equal(
+    classifySignals(makeSignals({ tagName: 'textarea', placeholder: '' })).kind,
+    'unknown',
+  );
+});
+
+test('Loại trừ các trường thương mại & ngân hàng không phải dữ liệu cá nhân (tên sản phẩm, số tiền, số tài khoản)', () => {
+  assert.equal(
+    classifySignals(makeSignals({ labelText: 'Tên sản phẩm', name: 'product_name' })).kind,
+    'excluded',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ labelText: 'Số lượng', name: 'quantity' })).kind,
+    'excluded',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ labelText: 'Số tiền thanh toán', name: 'amount' })).kind,
+    'excluded',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ labelText: 'Số tài khoản ngân hàng', name: 'bank_account' })).kind,
+    'excluded',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ labelText: 'Mã đơn hàng', name: 'order_id' })).kind,
+    'excluded',
+  );
+});
+
+test('Nhận diện chuẩn ngày sinh tách 3 ô (birthDay / birthMonth / birthYear) và Giới tính (gender)', () => {
+  assert.equal(
+    classifySignals(makeSignals({ autocomplete: 'bday-day', labelText: 'Ngày' })).kind,
+    'birthDay',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ autocomplete: 'bday-month', labelText: 'Tháng sinh' })).kind,
+    'birthMonth',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ autocomplete: 'bday-year', labelText: 'Năm sinh' })).kind,
+    'birthYear',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ labelText: 'Giới tính', tagName: 'select' })).kind,
+    'gender',
+  );
+  assert.equal(
+    classifySignals(makeSignals({ autocomplete: 'sex', labelText: 'Gender' })).kind,
+    'gender',
+  );
+});

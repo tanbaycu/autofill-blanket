@@ -1,4 +1,9 @@
-import type { CardBrand, SandboxPaymentCard } from './types.js';
+import type {
+  CardBrand,
+  PaymentScenarioId,
+  PaymentScenarioOutcome,
+  SandboxPaymentCard,
+} from './types.js';
 
 function randomInt(maxExclusive: number): number {
   if (maxExclusive <= 1) return 0;
@@ -150,6 +155,8 @@ export function buildPresetSandboxCard(
   const yearShort = preset.expiryYearFull.slice(-2);
   return {
     brand: preset.brand,
+    scenarioId: preset.brand,
+    scenarioOutcome: 'success',
     label: preset.label,
     cardNumber: preset.cardNumber,
     formattedNumber: formatCardNumberDisplay(preset.cardNumber, preset.brand),
@@ -160,6 +167,119 @@ export function buildPresetSandboxCard(
     expiryFormatted: `${preset.expiryMonth}/${yearShort}`,
     cvc: preset.cvc,
   };
+}
+
+/**
+ * Bộ thẻ kiểm thử kịch bản lỗi & xác thực 3D Secure chuẩn tài liệu cổng thanh toán (Stripe / Adyen / Braintree).
+ * Mọi số thẻ đều hợp lệ Luhn để vượt qua kiểm tra frontend và kích hoạt đúng mã phản hồi từ cổng Sandbox.
+ */
+export const SANDBOX_GATEWAY_SCENARIOS: Record<
+  Exclude<PaymentScenarioId, CardBrand>,
+  {
+    id: Exclude<PaymentScenarioId, CardBrand>;
+    brand: CardBrand;
+    outcome: PaymentScenarioOutcome;
+    label: string;
+    cardNumber: string;
+    cvc: string;
+    expiryMonth: string;
+    expiryYearFull: string;
+    description: string;
+  }
+> = {
+  declined: {
+    id: 'declined',
+    brand: 'visa',
+    outcome: 'declined',
+    label: 'Visa Từ chối (Declined)',
+    cardNumber: '4000000000000002',
+    cvc: '402',
+    expiryMonth: '08',
+    expiryYearFull: '2029',
+    description: 'Kiểm thử luồng thanh toán bị ngân hàng từ chối chung (generic_decline).',
+  },
+  insufficient: {
+    id: 'insufficient',
+    brand: 'visa',
+    outcome: 'insufficient',
+    label: 'Visa Thiếu số dư',
+    cardNumber: '4000000000009995',
+    cvc: '995',
+    expiryMonth: '10',
+    expiryYearFull: '2029',
+    description: 'Kiểm thử lỗi không đủ hạn mức / số dư (insufficient_funds).',
+  },
+  auth3ds: {
+    id: 'auth3ds',
+    brand: 'visa',
+    outcome: 'auth3ds',
+    label: 'Visa Yêu cầu 3D Secure',
+    cardNumber: '4000002760003184',
+    cvc: '318',
+    expiryMonth: '09',
+    expiryYearFull: '2030',
+    description: 'Kích hoạt thử thách xác thực 3DS2 / SCA trên cổng thanh toán Sandbox.',
+  },
+  expired: {
+    id: 'expired',
+    brand: 'visa',
+    outcome: 'expired',
+    label: 'Visa Thẻ hết hạn (Sandbox)',
+    cardNumber: '4000000000000069',
+    cvc: '069',
+    expiryMonth: '08',
+    expiryYearFull: '2029',
+    description: 'Vượt qua kiểm tra ngày frontend để test lỗi expired_card từ backend cổng thanh toán.',
+  },
+};
+
+export function buildScenarioSandboxCard(
+  scenario: PaymentScenarioId,
+  holderName = 'NGUYEN MINH KHOI',
+): SandboxPaymentCard {
+  if (scenario === 'visa' || scenario === 'mastercard' || scenario === 'amex' || scenario === 'jcb') {
+    return buildPresetSandboxCard(scenario, holderName);
+  }
+  const spec = SANDBOX_GATEWAY_SCENARIOS[scenario];
+  const yearShort = spec.expiryYearFull.slice(-2);
+  return {
+    brand: spec.brand,
+    scenarioId: spec.id,
+    scenarioOutcome: spec.outcome,
+    label: spec.label,
+    cardNumber: spec.cardNumber,
+    formattedNumber: formatCardNumberDisplay(spec.cardNumber, spec.brand),
+    cardHolder: stripDiacriticsUpper(holderName),
+    expiryMonth: spec.expiryMonth,
+    expiryYearShort: yearShort,
+    expiryYearFull: spec.expiryYearFull,
+    expiryFormatted: `${spec.expiryMonth}/${yearShort}`,
+    cvc: spec.cvc,
+  };
+}
+
+/**
+ * Nhận diện ngược một số thẻ xem có khớp kịch bản Sandbox chuẩn (Thành công / Từ chối / 3DS / Hết hạn) hay không.
+ */
+export function identifySandboxScenario(cardNumber: string): {
+  id: PaymentScenarioId;
+  label: string;
+  outcome: PaymentScenarioOutcome;
+} | null {
+  const digits = cardNumber.replace(/\D/g, '');
+  if (!digits) return null;
+
+  for (const preset of Object.values(SANDBOX_CARD_PRESETS)) {
+    if (preset.cardNumber === digits) {
+      return { id: preset.brand, label: preset.label, outcome: 'success' };
+    }
+  }
+  for (const scenario of Object.values(SANDBOX_GATEWAY_SCENARIOS)) {
+    if (scenario.cardNumber === digits) {
+      return { id: scenario.id, label: scenario.label, outcome: scenario.outcome };
+    }
+  }
+  return null;
 }
 
 /**
@@ -193,6 +313,8 @@ export function generateLuhnSandboxCard(
 
   return {
     brand: spec.brand,
+    scenarioId: spec.brand,
+    scenarioOutcome: 'success',
     label: brandNames[spec.brand],
     cardNumber: fullNumber,
     formattedNumber: formatCardNumberDisplay(fullNumber, spec.brand),
